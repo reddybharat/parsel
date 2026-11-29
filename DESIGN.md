@@ -2,7 +2,8 @@
 name: Parsel
 description: Mono Signal layout with Precision cyan accents and JetBrains Mono
 colors:
-  primary: "#00a3c4"
+  primary: "#00728a"
+  chart: "#00a3c4"
   primary-dark: "#35d0ef"
   canvas: "#f3f3f3"
   canvas-dark: "#0a0a0a"
@@ -12,7 +13,7 @@ colors:
   soft-dark: "#1a1a1a"
   text: "#0a0a0a"
   text-dark: "#f5f5f5"
-  muted: "#6b6b6b"
+  muted: "#666666"
   muted-dark: "#a3a3a3"
   border: "#d4d4d4"
   border-dark: "#2a2a2a"
@@ -68,7 +69,7 @@ components:
 
 **Creative North Star: "Mono Signal × Precision Cyan"**
 
-Parsel is a sharp personal INR console: black/white chrome, zero radius, JetBrains Mono throughout. Cyan (`#00a3c4` / `#35d0ef`) is the only brand accent — used for primary buttons, charts, focus, and brand wordmark. Green and red encode money direction only. Dashboard packing is intentionally tight (≈6px gaps) to cut dead space between cards.
+Parsel is a sharp personal INR console: black/white chrome, zero radius, JetBrains Mono throughout. Cyan (`#00728a` / `#35d0ef`; charts `#00a3c4`) is the only brand accent — used for primary buttons, charts, focus, and brand wordmark. Green and red encode money direction only. Dashboard packing is intentionally tight (≈6px gaps) to cut dead space between cards.
 
 **Key Characteristics:**
 - Monochrome surfaces and hairline borders
@@ -80,7 +81,8 @@ Parsel is a sharp personal INR console: black/white chrome, zero radius, JetBrai
 ## Colors
 
 ### Primary
-- **Precision Cyan** (#00a3c4 / dark #35d0ef): Buttons, charts, focus rings, brand.
+- **Precision Cyan** (#00728a / dark #35d0ef): Buttons, links, focus rings, wordmark. Light mode uses this darker shade so text and white-on-cyan pass WCAG AA (4.5:1) on every light ground.
+- **Chart Cyan** (#00a3c4, `--chart-1` / dark #35d0ef): chart fills, progress bars and the app icon. Shapes, not text, so the brighter shade stays.
 
 ### Neutral
 - Ink / paper / soft / hairline borders as listed in frontmatter.
@@ -103,7 +105,7 @@ Parsel is a sharp personal INR console: black/white chrome, zero radius, JetBrai
 
 Operate-mode density. Overview card gaps ≈ 6px (`gap-1.5`). Sharp tiles, no soft radius.
 
-**Overview grid.** At `lg` and at least 560px tall it is one fixed screen with no scroll: KPI row, data freshness strip, net-balance strip (chart + Daily/Monthly toggle), a 3×2 grid of category budget cards, and a right column with the insight above Recent Activity. Content shrinks to fit (budget cards drop detail by container height; Recent Activity shows only whole rows). Below that it is a single scrolling column in the same order.
+**Overview grid.** At `lg` and at least 560px tall it is one fixed screen with no scroll: KPI row, data freshness strip, net-balance strip (chart + Daily/Monthly toggle), a 4×2 grid of up to 8 category budget cards (free slots are dashed outlines; the first one nudges to Settings › Categories & budgets), and a right column with the insight above Recent Activity. Content shrinks to fit (budget cards drop detail by container height; Recent Activity shows only whole rows). Below that it is a single scrolling column in the same order.
 
 **The Click-Through Rule.** Every number, card, bar and row on the Overview opens the Ledger already filtered (`ledgerHref`). Clickable tiles are real links with a cyan hover border, a ↗ on hover-capable devices, a 2px focus ring and a small press scale that is off under reduced motion. Status (stale, near limit, over) is always text as well as color.
 
@@ -136,7 +138,7 @@ Primary = cyan fill. Outline = hairline mono. Sharp corners, no shadow.
 Hairline border, flat surface, tight padding (12px), dense gaps between siblings.
 
 ### Charts
-Single-series fills/strokes use Precision Cyan.
+Single-series fills/strokes use Chart Cyan (`--chart-1`), never the darker text shade.
 
 ## Do's and Don'ts
 

@@ -20,7 +20,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useSaveTheme } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { PASSWORD_HINT, passwordStrengthError } from "@/lib/password";
 import { initialsFromProfile } from "@/lib/profile";
@@ -132,7 +132,8 @@ export function SettingsPage() {
     updateProfile,
     changePassword,
   } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme } = useTheme();
+  const saveTheme = useSaveTheme();
   const location = useLocation();
   const scrollRootRef = useRef<HTMLDivElement>(null);
   const [openSections, setOpenSections] = useState<ReadonlySet<SettingsSection>>(
@@ -241,13 +242,10 @@ export function SettingsPage() {
   }
 
   async function handleThemeChange(next: Theme) {
-    const previous = theme;
-    setTheme(next);
     setProfileFeedback(null);
     try {
-      await updateProfile({ preferences: { theme: next } });
+      await saveTheme(next);
     } catch (err) {
-      setTheme(previous);
       setProfileFeedback({
         variant: "error",
         title: err instanceof Error ? err.message : "Could not save theme.",
@@ -492,7 +490,7 @@ export function SettingsPage() {
           <CollapsibleSection
             id="banks"
             title="Banks"
-            summary="Opening balances drive Net Portfolio Balance. Inactive banks hide when adding transactions."
+            summary="Opening balances add up to your total bank balance. Inactive banks hide when adding transactions."
             open={openSections.has("banks")}
             onToggle={() => toggleSection("banks")}
           >

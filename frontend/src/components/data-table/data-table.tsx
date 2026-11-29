@@ -64,6 +64,7 @@ export function DataTable<TData>({
                   className={cn(
                     "sticky top-0 z-10 h-9 border-b border-parsel-border bg-parsel-soft px-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-parsel-muted",
                     header.column.columnDef.meta?.align === "right" && "text-right",
+                    header.column.columnDef.meta?.stickyRight && "right-0 border-l border-parsel-border",
                   )}
                 >
                   {header.isPlaceholder
@@ -106,6 +107,8 @@ export function DataTable<TData>({
                     className={cn(
                       "border-b border-parsel-border px-3 py-2 text-[13px] text-parsel-text",
                       cell.column.columnDef.meta?.align === "right" && "text-right",
+                      cell.column.columnDef.meta?.stickyRight &&
+                        "sticky right-0 border-l border-parsel-border bg-parsel-surface",
                     )}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}

@@ -36,8 +36,15 @@ import {
   type SortColumn,
 } from "@/api/tracker";
 import type { Transaction } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Table min width with 0, 1 or 2 of the 11.5rem timestamp columns shown (static strings for Tailwind). */
+const LEDGER_MIN_WIDTH_BY_TIMESTAMP_COLUMNS = [
+  "[&_table]:min-w-[56rem]",
+  "[&_table]:min-w-[68rem]",
+  "[&_table]:min-w-[80rem]",
+] as const;
 
 function defaultFilters(): LedgerFilters {
   return {
@@ -97,7 +104,10 @@ export function SearchPage() {
 
   const [sorting, setSorting] = useState<SortingState>([{ id: "transaction_date", desc: true }]);
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 15 });
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({
+    created_at: false,
+    updated_at: false,
+  });
 
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
@@ -319,8 +329,14 @@ export function SearchPage() {
           isRefreshing={isFetching && !firstLoad}
           skeletonRows={Math.min(pagination.pageSize, 10)}
           // Fixed layout: Description (the only unsized column) fills the leftover width and
-          // truncates. Min width (~63.5rem of sized columns + ~16rem) keeps it from collapsing on narrow screens.
-          className="[&_table]:min-w-[80rem] [&_table]:table-fixed"
+          // truncates. The min width (sized columns + ~16rem for Description) grows by one 11.5rem
+          // timestamp column each time Created at / Updated at is shown, so Description never collapses.
+          className={cn(
+            "[&_table]:table-fixed",
+            LEDGER_MIN_WIDTH_BY_TIMESTAMP_COLUMNS[
+              Number(columnVisibility.created_at !== false) + Number(columnVisibility.updated_at !== false)
+            ],
+          )}
           empty={
             <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
               <p className="text-sm text-parsel-text">

@@ -306,6 +306,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** Apply a theme and persist it to the profile when signed in; rolls back and rethrows on failure. */
+export function useSaveTheme(): (next: Theme) => Promise<void> {
+  const { theme, setTheme } = useTheme();
+  const { isAuthenticated, updateProfile } = useAuth();
+  // Only the latest save may roll back; an older request failing after a newer one
+  // succeeded must not flip the screen away from what the server saved.
+  const latestSave = useRef(0);
+  return useCallback(
+    async (next: Theme) => {
+      const previous = theme;
+      const saveId = ++latestSave.current;
+      setTheme(next);
+      if (!isAuthenticated) return;
+      try {
+        await updateProfile({ preferences: { theme: next } });
+      } catch (err) {
+        if (saveId === latestSave.current) setTheme(previous);
+        throw err;
+      }
+    },
+    [theme, setTheme, isAuthenticated, updateProfile],
+  );
+}
+
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) {

@@ -35,7 +35,7 @@ function OverviewPreview() {
     <div className="grid gap-1.5 text-parsel-text lg:grid-cols-[1.2fr_0.8fr]">
       <div className="grid gap-1.5">
         <article className={TILE}>
-          <p className={SECTION_LABEL}>Net Portfolio Balance</p>
+          <p className={SECTION_LABEL}>Total bank balance</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <p className="tabular-nums text-xl font-semibold text-parsel-neutral lg:text-2xl">
               +₹2,14,680
@@ -85,7 +85,7 @@ function OverviewPreview() {
             ].map((bar) => (
               <div key={bar.month} className="flex h-full min-w-0 flex-1 flex-col justify-end">
                 <div
-                  className="w-full bg-parsel-primary"
+                  className="w-full bg-chart-1"
                   style={{ height: `${bar.h}%` }}
                   title={bar.month}
                 />
@@ -165,7 +165,7 @@ function ImportPreview() {
       <p className="mt-2 font-semibold">transactions_jun2026.csv</p>
       <p className="mt-1 text-parsel-muted">Template download → upload → map columns</p>
       <div className="mt-4 h-2 w-full bg-parsel-soft" aria-hidden>
-        <div className="h-2 w-3/4 bg-parsel-primary" />
+        <div className="h-2 w-3/4 bg-chart-1" />
       </div>
     </div>
   );
@@ -174,7 +174,7 @@ function ImportPreview() {
 const PROOF_BANDS = [
   {
     title: "Overview you can trust",
-    body: "Net portfolio, inflow / outflow / investments, spend charts, and recent activity — the same shape as the signed-in Overview.",
+    body: "Total bank balance, inflow / outflow / investments, spend charts, and recent activity — the same shape as the signed-in Overview.",
     visual: <OverviewPreview />,
   },
   {

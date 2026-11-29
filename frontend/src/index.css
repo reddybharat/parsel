@@ -9,10 +9,10 @@
   --parsel-soft: #ebebeb;
   --parsel-canvas: #eeeeee;
   --parsel-text: #0a0a0a;
-  --parsel-muted: #6b6b6b;
-  --parsel-primary: #00a3c4;
+  --parsel-muted: #666666;
+  --parsel-primary: #00728a;
   --parsel-secondary: #444444;
-  --parsel-tertiary: #00a3c4;
+  --parsel-tertiary: #00728a;
   --parsel-neutral: #0a0a0a;
   --parsel-border: #d4d4d4;
   --parsel-emerald: #15803d;
@@ -34,19 +34,20 @@
   --card-foreground: 0 0% 4%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 4%;
-  --primary: 190 100% 38%;
+  /* #00728a: passes AA as text on white/#eeeeee/#ebebeb and under white text. Charts keep #00a3c4 (--chart-1). */
+  --primary: 190.4 100% 27.1%;
   --primary-foreground: 0 0% 100%;
   --secondary: 0 0% 96%;
   --secondary-foreground: 0 0% 4%;
   --muted: 0 0% 96%;
-  --muted-foreground: 0 0% 42%;
+  --muted-foreground: 0 0% 40%;
   --accent: 0 0% 96%;
   --accent-foreground: 0 0% 4%;
   --destructive: 0 72% 42%;
   --destructive-foreground: 0 0% 100%;
   --border: 0 0% 83%;
   --input: 0 0% 83%;
-  --ring: 190 100% 38%;
+  --ring: 190.4 100% 27.1%;
   --radius: 0rem;
   /* Cyan chart ramp (Precision accent) */
   --chart-1: 190 100% 38%;

@@ -8,9 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
-import { PASSWORD_HINT, passwordStrengthError } from "@/lib/password";
+import { PASSWORD_RULES, passwordStrengthError } from "@/lib/password";
 
 type Mode = "login" | "register";
+
+const ERROR_ID = "auth-error";
+const USERNAME_HINT_ID = "username-hint";
+const PASSWORD_RULES_ID = "password-rules";
 
 function PasswordInput({
   id,
@@ -58,7 +62,8 @@ export function AuthPage({ mode }: { mode: Mode }) {
 
   const isRegister = mode === "register";
   const title = isRegister ? "Create account" : "Sign in";
-  const submitLabel = isRegister ? "Register" : "Sign in";
+  const submitLabel = isRegister ? "Create account" : "Sign in";
+  const errorId = error ? ERROR_ID : undefined;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -135,9 +140,13 @@ export function AuthPage({ mode }: { mode: Mode }) {
                       maxLength={32}
                       pattern="[A-Za-z0-9_]{3,32}"
                       title="3–32 characters: letters, numbers, and underscores"
+                      aria-describedby={[USERNAME_HINT_ID, errorId].filter(Boolean).join(" ")}
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                     />
+                    <p id={USERNAME_HINT_ID} className="text-xs text-parsel-muted">
+                      3–32 characters: letters, numbers and underscores. You sign in with this.
+                    </p>
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="email">Email</FieldLabel>
@@ -146,6 +155,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
                       type="email"
                       autoComplete="email"
                       required
+                      aria-describedby={errorId}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
@@ -159,6 +169,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
                     type="text"
                     autoComplete="username"
                     required
+                    aria-describedby={errorId}
                     value={loginId}
                     onChange={(e) => setLoginId(e.target.value)}
                   />
@@ -171,13 +182,25 @@ export function AuthPage({ mode }: { mode: Mode }) {
                   autoComplete={isRegister ? "new-password" : "current-password"}
                   required
                   minLength={isRegister ? 8 : 1}
+                  aria-describedby={[isRegister ? PASSWORD_RULES_ID : undefined, errorId].filter(Boolean).join(" ") || undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   visible={showPassword}
                   onToggleVisible={() => setShowPassword((v) => !v)}
                 />
                 {isRegister ? (
-                  <p className="mt-1.5 text-xs text-parsel-muted">{PASSWORD_HINT}</p>
+                  <ul id={PASSWORD_RULES_ID} className="grid gap-1 text-xs text-parsel-muted">
+                    {PASSWORD_RULES.map((rule) => {
+                      const met = rule.test(password);
+                      return (
+                        <li key={rule.label} className={`flex items-center gap-2 ${met ? "text-parsel-success-text" : ""}`}>
+                          <span aria-hidden="true" className="w-3 shrink-0">{met ? "✓" : "○"}</span>
+                          {rule.label}
+                          <span className="sr-only">{met ? "(done)" : "(missing)"}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 ) : null}
               </Field>
               {isRegister ? (
@@ -188,6 +211,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
                     autoComplete="new-password"
                     required
                     minLength={8}
+                    aria-describedby={errorId}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     visible={showConfirmPassword}
@@ -198,7 +222,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
             </FieldGroup>
 
             {error ? (
-              <p className="rounded-none bg-parsel-danger-bg px-3 py-2 text-sm text-parsel-danger-text">
+              <p id={ERROR_ID} role="alert" className="rounded-none bg-parsel-danger-bg px-3 py-2 text-sm text-parsel-danger-text">
                 {error}
               </p>
             ) : null}

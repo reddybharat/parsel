@@ -150,7 +150,7 @@ export function createLedgerColumns({
       id: "actions",
       enableSorting: false,
       enableHiding: false,
-      meta: { width: "2.5rem", skeletonWidth: "1rem" },
+      meta: { width: "2.5rem", skeletonWidth: "1rem", stickyRight: true },
       header: () => <span className="sr-only">Actions</span>,
       cell: ({ row }) => (
         // Non-modal: these items open a modal Dialog, and a modal menu's own
@@ -160,7 +160,7 @@ export function createLedgerColumns({
             <Button
               variant="ghost"
               size="icon"
-              className="size-7 text-parsel-muted opacity-0 transition-opacity hover:text-parsel-text focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+              className="size-7 text-parsel-muted hover:text-parsel-text data-[state=open]:text-parsel-text"
               aria-label={`Actions for ${row.original.category} on ${row.original.transaction_date}`}
             >
               <MoreHorizontal />
