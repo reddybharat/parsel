@@ -10,10 +10,10 @@ export function signedAmount(amount: number, isDebit: boolean): number {
   return isDebit ? -amount : amount;
 }
 
-export function formatInrAmount(amount: number): string {
+export function formatInrAmount(amount: number, fractionDigits: number = 2): string {
   return `₹${Math.abs(amount).toLocaleString("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
   })}`;
 }
 

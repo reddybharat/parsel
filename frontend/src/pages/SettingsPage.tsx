@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import { ChevronDown, Moon, Pencil, Sun, Trash2 } from "lucide-react";
 
 import { deleteCategory, renameCategory } from "@/api/tracker";
+import { AddCategoryForm } from "@/components/settings/AddCategoryForm";
 import { BanksManager } from "@/components/settings/BanksManager";
 import { CategoryLimits } from "@/components/settings/CategoryLimits";
 import { StatusAlert, type FeedbackMessage } from "@/components/feedback/StatusAlert";
@@ -30,7 +31,6 @@ import {
 import { useTheme, type Theme } from "@/lib/theme";
 import type { Category } from "@/lib/types";
 
-const MAX_CUSTOM_CATEGORIES = 10;
 const DEFAULT_OPEN_SECTIONS: readonly SettingsSection[] = ["profile"];
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 const USERNAME_HINT = "3–32 characters: letters, numbers, underscores. You sign in with this.";
@@ -58,7 +58,6 @@ function CollapsibleSection({
   id,
   title,
   summary,
-  aside,
   open,
   onToggle,
   children,
@@ -66,7 +65,6 @@ function CollapsibleSection({
   id: SettingsSection;
   title: string;
   summary: string;
-  aside?: React.ReactNode;
   open: boolean;
   onToggle: () => void;
   children: React.ReactNode;
@@ -86,7 +84,6 @@ function CollapsibleSection({
             <span className="mt-0.5 block text-xs font-normal text-parsel-muted">{summary}</span>
           </span>
           <span className="flex shrink-0 items-center gap-3 text-xs font-normal text-parsel-muted">
-            {aside}
             <ChevronDown
               className={cn("size-4 transition-transform duration-200", open && "rotate-180")}
               aria-hidden
@@ -164,7 +161,6 @@ export function SettingsPage() {
     error: categoriesErr,
   } = useQuery(trackerConfigQueryOptions());
   const categories = trackerConfig?.categories ?? [];
-  const customCategories = categories.filter((item) => item.is_system === false);
 
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [categoryErrorLedgerName, setCategoryErrorLedgerName] = useState<string | null>(null);
@@ -505,9 +501,8 @@ export function SettingsPage() {
 
           <CollapsibleSection
             id="categories"
-            title="Categories"
-            summary="Monthly limits drive the Overview budget cards. Custom categories can be renamed or deleted."
-            aside={`${customCategories.length}/${MAX_CUSTOM_CATEGORIES} custom`}
+            title="Categories & budgets"
+            summary="Monthly budgets drive the Overview budget cards. Custom categories can be renamed or deleted."
             open={openSections.has("categories")}
             onToggle={() => toggleSection("categories")}
           >
@@ -533,48 +528,53 @@ export function SettingsPage() {
             {categoriesLoading ? (
               <p className="text-sm text-parsel-muted">Loading categories…</p>
             ) : (
-              <CategoryLimits
-                categories={categories}
-                rowActions={(item) =>
-                  item.is_system === false ? (
-                    <>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8"
-                        aria-label={`Rename ${item.name}`}
-                        title="Rename"
-                        disabled={categoryBusyName === item.name}
-                        onClick={() => {
-                          setRenaming(item);
-                          setRenameDraft(item.name);
-                          setCategoryError(null);
-                          setCategoryErrorLedgerName(null);
-                        }}
-                      >
-                        <Pencil className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-parsel-danger-text hover:bg-parsel-danger-bg hover:text-parsel-danger-text"
-                        aria-label={`Delete ${item.name}`}
-                        title="Delete"
-                        disabled={categoryBusyName === item.name}
-                        onClick={() => {
-                          setDeleting(item);
-                          setCategoryError(null);
-                          setCategoryErrorLedgerName(null);
-                        }}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
+              <>
+                <div className="mb-4">
+                  <AddCategoryForm categories={categories} />
+                </div>
+                <CategoryLimits
+                  categories={categories}
+                  rowActions={(item) =>
+                    item.is_system === false ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8"
+                          aria-label={`Rename ${item.name}`}
+                          title="Rename"
+                          disabled={categoryBusyName === item.name}
+                          onClick={() => {
+                            setRenaming(item);
+                            setRenameDraft(item.name);
+                            setCategoryError(null);
+                            setCategoryErrorLedgerName(null);
+                          }}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-parsel-danger-text hover:bg-parsel-danger-bg hover:text-parsel-danger-text"
+                          aria-label={`Delete ${item.name}`}
+                          title="Delete"
+                          disabled={categoryBusyName === item.name}
+                          onClick={() => {
+                            setDeleting(item);
+                            setCategoryError(null);
+                            setCategoryErrorLedgerName(null);
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
                     </>
                   ) : null
                 }
               />
+              </>
             )}
           </CollapsibleSection>
         </div>

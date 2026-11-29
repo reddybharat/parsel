@@ -89,6 +89,9 @@ export type Category = {
   name: string;
   is_system: boolean;
   monthly_limit: number | null;
+  budgetable: boolean;
+  default_budget_share: number | null;
+  on_dashboard: boolean;
 };
 
 export type TrackerConfig = {

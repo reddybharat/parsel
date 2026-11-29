@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -5,8 +6,11 @@ import { ledgerHref, monthRange } from "@/components/transactions/LedgerDateRang
 import { formatInrAmount } from "@/lib/format";
 import type { Category, DashboardOverview } from "@/lib/types";
 
-const MAX_CARDS = 8;
+export const MAX_CARDS = 8;
 const NEAR_LIMIT_PCT = 90;
+const BUDGETS_PATH = "/settings#categories";
+/** Card totals drop paise so "₹1,251 of ₹8,000" fits the tile. */
+const WHOLE_RUPEES = 0;
 
 type SpendItem = DashboardOverview["category_spend"]["items"][number];
 
@@ -17,30 +21,41 @@ type Card = {
   limit: number | null;
 };
 
-function buildCards(items: SpendItem[], categories: Category[]): Card[] {
+const pctUsed = (card: Card): number => card.spend / (card.limit ?? 1);
+
+export function buildCards(
+  items: SpendItem[],
+  categories: Category[],
+): { cards: Card[]; hasPicks: boolean; anyBudget: boolean } {
   const spendByCategory = new Map(items.map((item) => [item.category, item]));
-  const limited: Card[] = categories
-    .filter((category) => category.monthly_limit !== null)
-    .map((category) => {
-      const item = spendByCategory.get(category.name);
-      return {
-        category: category.name,
-        spend: item?.spend ?? 0,
-        prevSpend: item?.prev_spend ?? 0,
-        limit: category.monthly_limit,
-      };
-    })
-    .sort((a, b) => b.spend / (b.limit ?? 1) - a.spend / (a.limit ?? 1));
-  const limitedNames = new Set(limited.map((card) => card.category));
-  const unlimited: Card[] = items
-    .filter((item) => !limitedNames.has(item.category))
-    .map((item) => ({
-      category: item.category,
-      spend: item.spend,
-      prevSpend: item.prev_spend,
-      limit: null,
-    }));
-  return [...limited, ...unlimited].slice(0, MAX_CARDS);
+  const nonBudgetable = new Set(
+    categories.filter((category) => !category.budgetable).map((category) => category.name),
+  );
+  const budgetable = categories.filter((category) => category.budgetable);
+  const toCard = (category: Category): Card => {
+    const item = spendByCategory.get(category.name);
+    return {
+      category: category.name,
+      spend: item?.spend ?? 0,
+      prevSpend: item?.prev_spend ?? 0,
+      limit: category.monthly_limit,
+    };
+  };
+  const picked = budgetable.filter((category) => category.on_dashboard).map(toCard);
+  const budgeted = budgetable.filter((category) => category.monthly_limit !== null).map(toCard);
+  const anyBudget = budgeted.length > 0;
+  if (picked.length > 0) {
+    return { cards: picked.sort((a, b) => pctUsed(b) - pctUsed(a)).slice(0, MAX_CARDS), hasPicks: true, anyBudget };
+  }
+
+  const budgetedNames = new Set(budgeted.map((card) => card.category));
+  const unbudgeted: Card[] = items
+    .filter((item) => !budgetedNames.has(item.category) && !nonBudgetable.has(item.category))
+    .sort((a, b) => b.spend - a.spend)
+    .map((item) => ({ category: item.category, spend: item.spend, prevSpend: item.prev_spend, limit: null }));
+  const spent = budgeted.filter((card) => card.spend > 0).sort((a, b) => pctUsed(b) - pctUsed(a));
+  const idle = budgeted.filter((card) => card.spend <= 0);
+  return { cards: [...spent, ...idle, ...unbudgeted].slice(0, MAX_CARDS), hasPicks: false, anyBudget };
 }
 
 function statusFor(pct: number): { label: string; className: string } {
@@ -70,6 +85,7 @@ export function CategoryBudgetCards({
   daysElapsed,
   bank,
   className,
+  emptyAction,
 }: {
   items: SpendItem[];
   categories: Category[];
@@ -77,16 +93,38 @@ export function CategoryBudgetCards({
   daysElapsed: number;
   bank?: string;
   className?: string;
+  emptyAction?: ReactNode;
 }) {
-  const cards = buildCards(items, categories);
+  const { cards, hasPicks, anyBudget } = buildCards(items, categories);
   if (cards.length === 0) {
     return (
-      <div className={`${className} col-span-full row-span-full border border-parsel-border bg-parsel-surface p-3`}>
-        <EmptyState title="No spending this month" detail="Spend by category shows here once you add transactions." />
+      <div className={className}>
+        <div className="col-span-full row-span-full flex min-h-0 overflow-hidden border border-parsel-border bg-parsel-surface p-3">
+          <EmptyState
+            title="No spending this month"
+            detail="Spend by category shows here once you add transactions."
+            action={emptyAction}
+          />
+        </div>
       </div>
     );
   }
 
+  const freeSlots = MAX_CARDS - cards.length;
+  const nudge =
+    hasPicks || anyBudget
+      ? {
+          title: `${freeSlots} ${freeSlots === 1 ? "slot" : "slots"} free`,
+          detail: hasPicks
+            ? `Pick up to ${freeSlots} more ${freeSlots === 1 ? "category" : "categories"} to show here.`
+            : "Pick categories to show here.",
+          cta: "Pick categories",
+        }
+      : {
+          title: "No budgets yet",
+          detail: "Set a monthly budget per category to see what's left.",
+          cta: "Set budgets",
+        };
   const { start, end } = monthRange(month);
   return (
     <div className={className}>
@@ -98,8 +136,8 @@ export function CategoryBudgetCards({
           remaining === null
             ? null
             : remaining >= 0
-              ? `${formatInrAmount(remaining)} left`
-              : `${formatInrAmount(remaining)} over`;
+              ? `${formatInrAmount(remaining, WHOLE_RUPEES)} left`
+              : `${formatInrAmount(remaining, WHOLE_RUPEES)} over`;
         return (
           <div
             key={card.category}
@@ -124,25 +162,25 @@ export function CategoryBudgetCards({
 
             <p className="truncate text-xs text-parsel-muted">
               <span className="tabular-nums text-base font-semibold text-parsel-neutral">
-                {formatInrAmount(card.spend)}
-              </span>{" "}
-              {card.limit === null ? (
+                {formatInrAmount(card.spend, WHOLE_RUPEES)}
+              </span>
+              {card.limit === null ? null : (
                 <>
-                  No limit ·{" "}
-                  <Link
-                    to="/settings#categories"
-                    className="relative z-10 font-semibold text-parsel-primary hover:underline"
-                  >
-                    Set limit
-                  </Link>
-                </>
-              ) : (
-                <>
-                  of {formatInrAmount(card.limit)} · {Math.round(pct ?? 0)}%
+                  {" "}
+                  of {formatInrAmount(card.limit, WHOLE_RUPEES)} · {Math.round(pct ?? 0)}%
                   <span className="ov-lt130"> · {leftLabel}</span>
                 </>
               )}
             </p>
+
+            {card.limit === null ? (
+              <p className="text-xs text-parsel-muted">
+                No limit ·{" "}
+                <Link to={BUDGETS_PATH} className="relative z-10 font-semibold text-parsel-primary hover:underline">
+                  Set limit
+                </Link>
+              </p>
+            ) : null}
 
             {pct !== null ? (
               <div
@@ -154,7 +192,7 @@ export function CategoryBudgetCards({
                 className="h-1.5 w-full shrink-0 bg-parsel-soft"
               >
                 <div
-                  className={`h-full ${pct > 100 ? "bg-parsel-outflow" : "bg-parsel-primary"}`}
+                  className={`h-full ${pct > 100 ? "bg-parsel-outflow" : "bg-chart-1"}`}
                   style={{ width: `${Math.min(100, pct)}%` }}
                 />
               </div>
@@ -172,6 +210,25 @@ export function CategoryBudgetCards({
           </div>
         );
       })}
+      {Array.from({ length: freeSlots }, (_, index) =>
+        index === 0 ? (
+          <div
+            key="nudge"
+            className="ov-link ov-cell relative flex min-h-0 flex-col gap-2 overflow-hidden border border-dashed border-parsel-border p-2.5"
+          >
+            <p className="truncate text-sm font-semibold text-parsel-neutral">{nudge.title}</p>
+            <p className="ov-mid text-xs text-parsel-muted">{nudge.detail}</p>
+            <Link
+              to={BUDGETS_PATH}
+              className="mt-auto text-[13px] font-semibold text-parsel-primary after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+            >
+              {nudge.cta} <span aria-hidden="true">→</span>
+            </Link>
+          </div>
+        ) : (
+          <div key={`slot-${index}`} aria-hidden="true" className="ov-empty-slot border border-dashed border-parsel-border" />
+        ),
+      )}
     </div>
   );
 }
