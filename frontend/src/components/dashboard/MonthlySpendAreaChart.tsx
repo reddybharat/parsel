@@ -56,6 +56,7 @@ export function MonthlySpendAreaChart({
   const firstMonth = points[0]?.month_label ?? "";
   const lastMonth = points[lastIndex]?.month_label ?? "";
   const deltaUp = spendDeltaPct !== null && spendDeltaPct >= 0;
+  const allZero = points.every((point) => point.spend === 0);
 
   return (
     <Card className="flex h-full min-h-0 flex-col border-0 shadow-none">
@@ -85,7 +86,7 @@ export function MonthlySpendAreaChart({
                 <stop offset="100%" stopColor="var(--color-spend)" stopOpacity={0.02} />
               </linearGradient>
             </defs>
-            <CartesianGrid vertical={false} />
+            <CartesianGrid vertical={false} horizontal={!allZero} />
             <XAxis
               dataKey="month"
               tickLine={false}
@@ -94,6 +95,7 @@ export function MonthlySpendAreaChart({
               tickFormatter={(value) => String(value).slice(0, 3)}
             />
             <YAxis
+              tick={!allZero}
               width={Y_AXIS_WIDTH}
               tickLine={false}
               axisLine={false}

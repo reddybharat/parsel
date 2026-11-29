@@ -416,7 +416,8 @@ body,
 }
 
 .ov-lt130,
-.ov-lt105 {
+.ov-lt105,
+.ov-empty-slot {
   display: none;
 }
 
@@ -456,6 +457,11 @@ body,
     grid-row: 4 / 6;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Placeholder outlines only make sense in the fixed 4×2 grid; the scrolling layout skips them. */
+  .ov-empty-slot {
+    display: block;
   }
 
   .ov-side {

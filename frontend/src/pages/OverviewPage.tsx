@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { X } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { BankBalanceLegend } from "@/components/dashboard/BankBalanceLegend";
 import { MonthlyInsightCard } from "@/components/dashboard/MonthlyInsightCard";
@@ -15,6 +16,7 @@ import {
 import { RecentActivityList } from "@/components/dashboard/RecentActivityList";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
+import { Button } from "@/components/ui/button";
 import { ledgerHref, monthRange } from "@/components/transactions/LedgerDateRange";
 import {
   currentMonthValue,
@@ -40,6 +42,11 @@ const SPEND_CHART_STORAGE_KEY = "parsel.overview.spendChart";
 const SECTION_LABEL = "text-[11px] font-semibold uppercase tracking-wide text-parsel-secondary";
 const TILE = "flex min-h-0 flex-col overflow-hidden border border-parsel-border bg-parsel-surface p-3";
 const INVESTMENTS_CATEGORY = "Investments";
+const IMPORT_PATH = "/ledger/add";
+const CHAT_PATH = "/chat";
+/** Onboarding lands here with `?welcome=1`; dismissing drops it so a reload doesn't repeat it. */
+const WELCOME_PARAM = "welcome";
+const STRIP_LINK = "font-semibold text-parsel-primary hover:underline";
 
 type TrendPoint = DashboardOverview["trend"]["points"][number];
 
@@ -142,6 +149,8 @@ export function OverviewPage() {
   const [chartCategory, setChartCategory] = useState<string | null>(null);
   const [chart, setChart] = useState<SpendChartKind>(readSpendChart);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showWelcome = searchParams.has(WELCOME_PARAM);
 
   const { data, isPending, isError, error, refetch, isFetching } = useQuery(
     dashboardOverviewQueryOptions({ month, banks: selectedBanks, chartCategory }),
@@ -167,6 +176,16 @@ export function OverviewPage() {
     setSelectedBanks(activeBanks.length > 0 && sameBankSet(banks, activeBanks) ? null : banks);
   }
 
+  function dismissWelcome(): void {
+    setSearchParams(
+      (params) => {
+        params.delete(WELCOME_PARAM);
+        return params;
+      },
+      { replace: true },
+    );
+  }
+
   function handleChartChange(next: SpendChartKind) {
     setChart(next);
     writeSpendChart(next);
@@ -190,6 +209,12 @@ export function OverviewPage() {
     : [];
   const categories = trackerConfig?.categories ?? [];
   const importedBanks = trackerConfig?.banks;
+  const hasStatementBank = (importedBanks ?? []).some((bank) => trackerConfig?.bank_catalog.includes(bank));
+  const addDataAction = (
+    <Button asChild>
+      <Link to={IMPORT_PATH}>{hasStatementBank ? "Import a statement" : "Add transactions"}</Link>
+    </Button>
+  );
   const freshness = (data?.freshness ?? []).filter(
     (item) => !importedBanks || importedBanks.includes(item.bank),
   );
@@ -209,8 +234,8 @@ export function OverviewPage() {
   const projectedSpend = daysElapsed < monthDays && spend > 0 ? (spend / daysElapsed) * monthDays : null;
 
   return (
-    <div className="ov-grid grid h-full min-h-0 grid-cols-1 content-start gap-1.5 overflow-y-auto">
-      <div className="ov-kpis grid grid-cols-2 gap-1.5 lg:grid-cols-5">
+    <div className="ov-grid grid h-full min-h-0 auto-rows-max grid-cols-1 content-start gap-1.5 overflow-y-auto">
+      <div className="ov-kpis grid grid-cols-2 gap-1.5 lg:grid-cols-5 [&>:last-child]:col-span-2 lg:[&>:last-child]:col-span-1">
         <KpiTile
           label="Inflow"
           value={formatInrAmount(inflow)}
@@ -241,10 +266,10 @@ export function OverviewPage() {
         <KpiTile
           label="Left over this month"
           value={`${leftOver < 0 ? "−" : ""}${formatInrAmount(leftOver)}`}
-          valueClassName={leftOver < 0 ? "text-parsel-outflow" : "text-parsel-neutral"}
+          valueClassName={leftOver < 0 && inflow > 0 ? "text-parsel-outflow" : "text-parsel-neutral"}
           sub={
             inflow <= 0
-              ? "No inflow this month"
+              ? "Add income to see what's left"
               : leftOver < 0
                 ? "Spent more than came in"
                 : `${((leftOver / inflow) * 100).toFixed(0)}% of inflow`
@@ -260,7 +285,30 @@ export function OverviewPage() {
       </div>
 
       <div className="ov-fresh">
-        <DataFreshnessStrip freshness={freshness} />
+        {showWelcome ? (
+          <section
+            aria-label="Welcome"
+            className="flex flex-wrap items-center gap-x-4 gap-y-1 border border-parsel-border bg-parsel-surface px-3 py-1.5 text-xs"
+          >
+            <span className="font-semibold text-parsel-neutral">You're set up.</span>
+            <Link to={IMPORT_PATH} className={STRIP_LINK}>
+              Import last month <span aria-hidden="true">→</span>
+            </Link>
+            <Link to={CHAT_PATH} className={STRIP_LINK}>
+              Ask Parsel AI <span aria-hidden="true">→</span>
+            </Link>
+            <button
+              type="button"
+              onClick={dismissWelcome}
+              aria-label="Dismiss welcome message"
+              className="ml-auto inline-flex size-6 items-center justify-center text-parsel-muted hover:text-parsel-neutral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          </section>
+        ) : (
+          <DataFreshnessStrip freshness={freshness} />
+        )}
       </div>
 
       <article className={`ov-balance ${TILE} gap-3 sm:flex-row`}>
@@ -304,7 +352,7 @@ export function OverviewPage() {
             selectedCategory={chartCategory}
             onSelectedCategoryChange={setChartCategory}
           />
-          <div className="min-h-0 flex-1">
+          <div className="min-h-40 flex-1 lg:min-h-0">
           {data ? (
             <Suspense fallback={<ChartSkeleton />}>
               {chart === "monthly" ? (
@@ -359,6 +407,7 @@ export function OverviewPage() {
           month={month}
           daysElapsed={daysElapsed}
           bank={linkBank}
+          emptyAction={addDataAction}
         />
       ) : null}
 
@@ -376,7 +425,11 @@ export function OverviewPage() {
             </Link>
           </div>
           {data && data.recent.items.length === 0 ? (
-            <EmptyState title="No recent transactions" detail="New entries will show here." />
+            <EmptyState
+              title="No recent transactions"
+              detail="New entries will show here."
+              action={addDataAction}
+            />
           ) : (
             data && <RecentActivityList rows={data.recent.items} />
           )}
