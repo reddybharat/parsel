@@ -8,17 +8,15 @@ from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 from pydantic.config import ConfigDict
 
-from tracker.constants import BANKS, CATEGORY_NAME_MAX_LENGTH, PAYMENT_METHODS
+from tracker.bank_service import validate_bank_name
+from tracker.constants import CATEGORY_NAME_MAX_LENGTH, PAYMENT_METHODS
 from tracker.category_service import normalize_category_name
 
 
 def _validate_bank_required(v: object) -> str:
     if v is None or (isinstance(v, str) and not str(v).strip()):
         raise ValueError("Please select a bank.")
-    s = str(v).strip()
-    if s not in BANKS:
-        raise ValueError(f"Invalid bank. Must be one of: {', '.join(BANKS)}")
-    return s
+    return validate_bank_name(v)
 
 
 def _validate_bank_optional(v: object) -> Optional[str]:

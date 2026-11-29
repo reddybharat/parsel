@@ -1,6 +1,6 @@
 """Per-user bank profiles: opening balance seeds + active/inactive state.
 
-The dashboard "Net Portfolio Balance" is derived from these seeds (opening
+The dashboard "Total bank balance" is derived from these seeds (opening
 balance on the 1st of `opening_month`) plus the signed sum of transactions, so
 this module is the single source of truth for which banks a user tracks.
 """
@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from common.database import get_connection, get_readonly_connection
-from tracker.constants import BANKS
+from tracker.constants import BANK_NAME_FORBIDDEN_CHARS, BANK_NAME_MAX_LENGTH, BANKS
 from tracker.models import Transaction, UserBank
 
 
@@ -35,9 +35,15 @@ def _format_month(value: date) -> str:
 def validate_bank_name(raw: object) -> str:
     if raw is None or (isinstance(raw, str) and not str(raw).strip()):
         raise ValueError("Please select a bank.")
-    name = str(raw).strip()
-    if name not in BANKS:
-        raise ValueError(f"Invalid bank. Must be one of: {', '.join(BANKS)}")
+    name = " ".join(str(raw).split())
+    for catalog_name in BANKS:
+        if catalog_name.casefold() == name.casefold():
+            return catalog_name
+    if len(name) > BANK_NAME_MAX_LENGTH:
+        raise ValueError(f"Bank name must be at most {BANK_NAME_MAX_LENGTH} characters.")
+    # Bank names are URL path segments (PATCH /banks/{bank}); a slash would split the route.
+    if any(ch in name for ch in BANK_NAME_FORBIDDEN_CHARS):
+        raise ValueError("Bank name can't contain / or \\.")
     return name
 
 
@@ -78,8 +84,8 @@ def _to_info(row: UserBank) -> UserBankInfo:
     )
 
 
-def _bank_sort_key(bank: str) -> int:
-    return BANKS.index(bank) if bank in BANKS else len(BANKS)
+def _bank_sort_key(bank: str) -> tuple[int, str]:
+    return (BANKS.index(bank), "") if bank in BANKS else (len(BANKS), bank.casefold())
 
 
 async def list_user_banks(user_id: uuid.UUID) -> list[UserBankInfo]:
@@ -98,6 +104,11 @@ async def list_user_banks(user_id: uuid.UUID) -> list[UserBankInfo]:
 async def list_active_bank_names(user_id: uuid.UUID) -> list[str]:
     """Active profile bank names, in catalog order (used for entry dropdowns)."""
     return [b.bank for b in await list_user_banks(user_id) if b.is_active]
+
+
+async def active_banks_by_key(user_id: uuid.UUID) -> dict[str, str]:
+    """Active profile banks keyed by casefolded name, so "hdfc" resolves to the profile's "HDFC"."""
+    return {name.casefold(): name for name in await list_active_bank_names(user_id)}
 
 
 async def list_profile_bank_names(user_id: uuid.UUID) -> list[str]:
@@ -158,12 +169,15 @@ async def assert_bank_on_profile(user_id: uuid.UUID, bank: object) -> str:
     remain editable, but you still cannot assign a bank the user never added.
     """
     name = validate_bank_name(bank)
-    profile = set(await list_profile_bank_names(user_id))
-    if name not in profile:
+    profile_name = next(
+        (b for b in await list_profile_bank_names(user_id) if b.casefold() == name.casefold()),
+        None,
+    )
+    if profile_name is None:
         raise ValueError(
             f'"{name}" is not a bank on your profile. Add it in Settings first.'
         )
-    return name
+    return profile_name
 
 
 async def assert_bank_writable(user_id: uuid.UUID, bank: object) -> str:
@@ -173,13 +187,13 @@ async def assert_bank_writable(user_id: uuid.UUID, bank: object) -> str:
     or not on the profile — new transactions must target an active profile bank.
     """
     name = validate_bank_name(bank)
-    active = set(await list_active_bank_names(user_id))
-    if name not in active:
+    profile_name = (await active_banks_by_key(user_id)).get(name.casefold())
+    if profile_name is None:
         raise ValueError(
             f'"{name}" is not an active bank on your profile. '
             "Add or activate it in Settings before adding transactions for it."
         )
-    return name
+    return profile_name
 
 
 async def add_user_bank(
@@ -194,17 +208,14 @@ async def add_user_bank(
     month_start = parse_opening_month(opening_month)
 
     async with get_connection() as session:
-        existing = (
-            await session.execute(
-                select(UserBank).where(
-                    UserBank.user_id == user_id, UserBank.bank == name
-                )
-            )
-        ).scalar_one_or_none()
+        profile_names = (
+            await session.execute(select(UserBank.bank).where(UserBank.user_id == user_id))
+        ).scalars()
+        existing = next((b for b in profile_names if b.casefold() == name.casefold()), None)
         if existing is not None:
             raise HTTPException(
                 status_code=409,
-                detail=f'"{name}" is already on your profile.',
+                detail=f'"{existing}" is already on your profile.',
             )
         row = UserBank(
             user_id=user_id,
@@ -228,6 +239,10 @@ async def update_user_bank(
     is_active: bool | None = None,
 ) -> UserBankInfo:
     name = validate_bank_name(bank)
+    name = next(
+        (b for b in await list_profile_bank_names(user_id) if b.casefold() == name.casefold()),
+        name,
+    )
     new_balance = (
         validate_opening_balance(opening_balance)
         if opening_balance is not None

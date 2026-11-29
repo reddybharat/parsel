@@ -69,8 +69,9 @@ def test_normalize_banks_filter():
     assert _normalize_banks_filter(None) is None
     assert _normalize_banks_filter([]) is None
     assert _normalize_banks_filter(["SBI", "Kotak", "SBI"]) == ["SBI", "Kotak"]
-    with pytest.raises(ValueError, match="Invalid bank"):
-        _normalize_banks_filter(["Unknown"])
+    assert _normalize_banks_filter(["sbi", " HDFC  Bank "]) == ["SBI", "HDFC Bank"]
+    with pytest.raises(ValueError, match="at most"):
+        _normalize_banks_filter(["x" * 41])
 
 
 def _aggregate_row(**overrides):
@@ -356,10 +357,10 @@ async def test_get_portfolio_balance_all_banks_when_unfiltered():
 
 
 async def test_get_dashboard_overview_rejects_invalid_bank():
-    with pytest.raises(ValueError, match="Invalid bank"):
+    with pytest.raises(ValueError, match="at most"):
         await get_dashboard_overview(
             user_id=uuid.UUID("55555555-5555-5555-5555-555555555555"),
-            banks=["Unknown Bank"],
+            banks=["x" * 41],
         )
 
 

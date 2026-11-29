@@ -38,7 +38,6 @@ from tracker.constants import (
     BANK_KOTAK,
     BANK_SBI,
     BANK_SLICE,
-    BANKS,
     INVESTMENTS_CATEGORY,
     PAYMENT_METHODS,
     SELF_TRANSFER_CATEGORY,
@@ -77,13 +76,6 @@ def transaction_text_search(term: str):
         Transaction.payment_method.ilike(pattern, escape="\\"),
         Transaction.bank.ilike(pattern, escape="\\"),
     )
-
-
-def _normalize_bank(bank: str) -> str:
-    s = (bank or "").strip()
-    if s not in BANKS:
-        raise ValueError(f"Invalid bank. Must be one of: {', '.join(BANKS)}")
-    return s
 
 
 def _parse_is_debit(raw: Optional[str]) -> bool:
@@ -672,13 +664,13 @@ def _build_import_preview_row(
         )
     else:
         try:
-            parsed_bank = _normalize_bank(bank)
-        except ValueError:
+            parsed_bank = bank_service.validate_bank_name(bank)
+        except ValueError as exc:
             issues.append(
                 ImportFieldIssue(
                     field="bank",
                     code="invalid_value",
-                    message=f"Invalid bank. Must be one of: {', '.join(BANKS)}",
+                    message=str(exc),
                 )
             )
             parsed_bank = (bank or "").strip()
@@ -1072,6 +1064,23 @@ async def preview_transactions_import(
             errors=file_errors,
         )
 
+    active_banks = await bank_service.active_banks_by_key(user_id)
+    for row in preview_rows:
+        profile_bank = active_banks.get(row.bank.casefold())
+        if profile_bank is not None:
+            row.bank = profile_bank
+            continue
+        if not any(issue.field == "bank" for issue in row.issues):
+            row.issues.append(
+                ImportFieldIssue(
+                    field="bank",
+                    code="inactive_bank",
+                    message=f'"{row.bank}" is not an active bank on your profile. '
+                    "Add or activate it in Settings first.",
+                )
+            )
+        row.is_ready = False
+
     new_categories = await list_missing_category_names(user_id, category_names)
     preview_rows = await _annotate_import_duplicates(
         preview_rows, user_id=user_id
@@ -1138,6 +1147,26 @@ async def import_reviewed_transactions(
             errors=errors,
         )
 
+    # Check banks before registering categories, so a rejected import creates nothing.
+    active_banks = await bank_service.active_banks_by_key(user_id)
+    inactive_banks = sorted(
+        {row.bank for row in payload.rows if row.bank.casefold() not in active_banks}
+    )
+    if inactive_banks:
+        return ReviewedImportResponse(
+            inserted=0,
+            created_categories=[],
+            skipped_duplicates=0,
+            errors=[
+                f'"{bank_name}" is not an active bank on your profile. '
+                "Add or activate it in Settings before importing."
+                for bank_name in inactive_banks
+            ],
+        )
+    for row in payload.rows:
+        row.bank = active_banks[row.bank.casefold()]
+    banks = {row.bank for row in payload.rows}
+
     missing_approved = (
         await list_missing_category_names(user_id, approved_names)
         if approved_names
@@ -1156,21 +1185,6 @@ async def import_reviewed_transactions(
     errors = []
 
     dates = [row.transaction_date for row in payload.rows]
-    banks = {row.bank for row in payload.rows}
-
-    active_banks = set(await bank_service.list_active_bank_names(user_id))
-    inactive_banks = sorted(b for b in banks if b not in active_banks)
-    if inactive_banks:
-        return ReviewedImportResponse(
-            inserted=0,
-            created_categories=[],
-            skipped_duplicates=0,
-            errors=[
-                f'"{bank_name}" is not an active bank on your profile. '
-                "Add or activate it in Settings before importing."
-                for bank_name in inactive_banks
-            ],
-        )
 
     existing_keys = await _load_existing_duplicate_keys(
         user_id=user_id,
@@ -1265,11 +1279,26 @@ async def import_transactions_from_csv(
     if not rows and errors:
         return 0, errors, []
 
+    # Drop rows on banks that aren't active before registering categories, so a skipped row
+    # never creates a category.
+    active_banks = await bank_service.active_banks_by_key(user_id)
+    kept: list[tuple[int, dict, str]] = []
+    for idx, row in enumerate(rows):
+        profile_bank = active_banks.get(row["bank"].casefold())
+        if profile_bank is None:
+            errors.append(
+                f'Row (parsed #{idx + 1}): "{row["bank"]}" is not an active bank on your profile. '
+                "Add or activate it in Settings first."
+            )
+            continue
+        kept.append((idx, row, profile_bank))
+
     created_categories: list[str] = []
     if create_missing_categories:
+        kept_keys = {category_key(row["category"]) for _, row, _ in kept}
         missing_categories = await list_missing_category_names(
             user_id,
-            category_names,
+            [name for name in category_names if category_key(name) in kept_keys],
         )
         try:
             registered = await register_category_names(user_id, missing_categories)
@@ -1278,7 +1307,7 @@ async def import_transactions_from_csv(
         created_categories = [category.name for category in registered]
 
     rows_to_insert: list[dict] = []
-    for idx, row in enumerate(rows):
+    for idx, row, profile_bank in kept:
         try:
             canonical = await resolve_category_name(
                 user_id,
@@ -1291,7 +1320,7 @@ async def import_transactions_from_csv(
                     "amount": row["amount"],
                     "is_debit": row["is_debit"],
                     "category": canonical,
-                    "bank": row["bank"],
+                    "bank": profile_bank,
                     "payment_method": row["payment_method"],
                     "transaction_date": row["transaction_date"],
                     "description": row["description"],
@@ -1358,11 +1387,11 @@ def _normalize_banks_filter(banks: list[str] | None) -> list[str] | None:
     normalized: list[str] = []
     seen: set[str] = set()
     for raw in banks:
-        name = str(raw).strip()
-        if not name or name in seen:
+        if not str(raw).strip():
             continue
-        if name not in BANKS:
-            raise ValueError(f"Invalid bank. Must be one of: {', '.join(BANKS)}")
+        name = bank_service.validate_bank_name(raw)
+        if name in seen:
+            continue
         seen.add(name)
         normalized.append(name)
     return normalized or None

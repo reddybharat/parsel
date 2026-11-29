@@ -25,7 +25,7 @@ Columns:
 - is_debit            integer NOT NULL  — 1 = outflow (show as (₹…)), 0 = inflow (show as ₹…); never show the boolean
 - category            text NOT NULL     — free text; system defaults include: {", ".join(SYSTEM_CATEGORIES)}; custom labels appear when used; match case-insensitively when helpful
 - payment_method      text NULL        — one of: {", ".join(PAYMENT_METHODS)} when set
-- bank                text NULL        — one of: {", ".join(BANKS)} when set; older rows may be null
+- bank                text NULL        — one of: {", ".join(BANKS)}, or a custom bank name the user added, when set; older rows may be null
 - transaction_date    text NOT NULL  — 'YYYY-MM-DD'
 - description         text NULL
 - created_at          text NOT NULL  — UTC 'YYYY-MM-DD HH:MM:SS'

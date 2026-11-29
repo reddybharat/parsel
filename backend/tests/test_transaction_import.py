@@ -951,7 +951,7 @@ async def test_preview_uses_per_row_csv_bank_over_form_bank():
         b"transaction_date,category,amount,is_debit,bank\n"
         b"2026-03-01,Grocery,100,true,Kotak\n"
         b"2026-03-02,Grocery,50,true,\n"
-        b"2026-03-03,Grocery,25,true,NotABank\n"
+        b"2026-03-03,Grocery,25,true," + b"x" * 41 + b"\n"
     )
     with patch(
         "tracker.services.known_category_map",
@@ -970,7 +970,7 @@ async def test_preview_uses_per_row_csv_bank_over_form_bank():
     assert preview.rows[0].is_ready is True
     assert preview.rows[1].bank == "SBI"
     assert preview.rows[1].is_ready is True
-    assert preview.rows[2].bank == "NotABank"
+    assert preview.rows[2].bank == "x" * 41
     assert preview.rows[2].is_ready is False
     assert any(
         issue.field == "bank" and issue.code == "invalid_value"

@@ -19,6 +19,8 @@ BANKS = [
     "Kotak",
     "Slice",
 ]
+BANK_NAME_MAX_LENGTH = 40
+BANK_NAME_FORBIDDEN_CHARS = ("/", "\\")
 BANK_SBI = "SBI"
 BANK_KOTAK = "Kotak"
 BANK_SLICE = "Slice"
