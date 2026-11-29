@@ -20,6 +20,9 @@ async def tracker_config(current_user: User = Depends(get_current_user)) -> dict
                 name=row.name,
                 is_system=bool(row.is_system),
                 monthly_limit=row.monthly_limit,
+                budgetable=row.budgetable,
+                default_budget_share=row.default_budget_share,
+                on_dashboard=row.on_dashboard,
             ).model_dump()
             for row in rows
         ],

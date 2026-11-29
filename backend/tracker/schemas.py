@@ -42,10 +42,18 @@ class CategoryResponse(BaseModel):
     name: str
     is_system: bool
     monthly_limit: Optional[float] = None
+    budgetable: bool = True
+    default_budget_share: Optional[float] = None
+    on_dashboard: bool = False
 
 
 class CategoryLimitUpdate(BaseModel):
     monthly_limit: Optional[float] = None
+
+
+class CategoryLimitsUpdate(BaseModel):
+    limits: dict[str, Optional[float]]
+    dashboard: Optional[list[str]] = None
 
 
 _MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"

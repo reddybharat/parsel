@@ -8,9 +8,11 @@ from tracker.category_service import (
     register_category_name,
     rename_category,
     set_category_limit,
+    set_category_limits,
 )
 from tracker.schemas import (
     CategoryCreate,
+    CategoryLimitsUpdate,
     CategoryLimitUpdate,
     CategoryRename,
     CategoryResponse,
@@ -24,6 +26,9 @@ def _to_response(category) -> CategoryResponse:
         name=category.name,
         is_system=bool(category.is_system),
         monthly_limit=category.monthly_limit,
+        budgetable=category.budgetable,
+        default_budget_share=category.default_budget_share,
+        on_dashboard=category.on_dashboard,
     )
 
 
@@ -73,6 +78,19 @@ async def remove_category(
         await delete_category(current_user.id, name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/limits", response_model=list[CategoryResponse])
+async def put_category_limits(
+    payload: CategoryLimitsUpdate,
+    current_user: User = Depends(get_current_user),
+) -> list[CategoryResponse]:
+    """Set or clear (null) several monthly limits and optionally replace the dashboard picks, all or nothing."""
+    try:
+        rows = await set_category_limits(current_user.id, payload.limits, payload.dashboard)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return [_to_response(row) for row in rows]
 
 
 @router.put("/{name}/limit", response_model=CategoryResponse)
