@@ -24,6 +24,8 @@ from tracker.constants import (
 logger = get_logger(__name__)
 
 INSIGHT_MAX_WORDS = 30
+# Bump when fact selection changes so insights cached under the old rules regenerate.
+INSIGHT_RULES_VERSION = 2
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 _SPEND_BY_CATEGORY_SQL = """
@@ -108,12 +110,14 @@ def _json_value(raw: Any) -> Any:
 
 
 def pick_insight_facts(rows: list[dict[str, Any]], month_start: date) -> dict[str, Any] | None:
-    """Facts for the category with the largest absolute change; None when the month has no spend."""
+    """Facts for the category with the largest absolute change among those spent on this month;
+    None when the month has no spend."""
     total = sum(row["spend"] for row in rows)
     if total <= 0:
         return None
     total_prev = sum(row["prev_spend"] for row in rows)
-    top = max(rows, key=lambda row: (abs(row["spend"] - row["prev_spend"]), row["spend"]))
+    spent_this_month = [row for row in rows if row["txn_count"] > 0]
+    top = max(spent_this_month, key=lambda row: (abs(row["spend"] - row["prev_spend"]), row["spend"]))
     prev_start = (month_start - timedelta(days=1)).replace(day=1)
     month_end = date(month_start.year, month_start.month, calendar.monthrange(month_start.year, month_start.month)[1])
     return {
@@ -224,7 +228,9 @@ async def _load_fingerprint(user_id: uuid.UUID, bounds: dict[str, date]) -> tupl
             )
         ).mappings().first() or {}
     last_updated = row.get("last_updated")
-    fingerprint = f"{row.get('txn_count') or 0}:{last_updated.isoformat() if last_updated else ''}"
+    fingerprint = (
+        f"v{INSIGHT_RULES_VERSION}:{row.get('txn_count') or 0}:{last_updated.isoformat() if last_updated else ''}"
+    )
     return fingerprint, int(row.get("month_txn_count") or 0)
 
 

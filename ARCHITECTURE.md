@@ -1,6 +1,6 @@
 ## Architecture Overview
 
-Parsel uses a clear split:
+Parsel is a local app: a FastAPI backend and a React frontend running on the user's own machine, with all data in one SQLite file. The only outbound network call is to Groq, and only when `GROQ_API_KEY` is set.
 
 - `backend/` for FastAPI APIs, domain logic, and database access.
 - `frontend/` for the React UI.
@@ -18,8 +18,10 @@ Scripts for non-developers live in `run-parsel/<os>/` (`windows`, `macos`, `linu
 - `backend/common/`: shared database, declarative base, and logging utilities.
 - `backend/auth/`: user model, register/login, JWT helpers, `get_current_user` dependency.
 - `backend/tracker/`: transactions, dashboard services, constants, schemas, routers (scoped by `user_id`).
+- `backend/tracker/bank_service.py`: profile banks (`user_banks`: name, opening balance, opening month, active flag). One name check: catalog names match case-insensitively, custom names up to 40 chars without `/` or `\`; stored spelling is the profile's.
+- `backend/tracker/insight_service.py`: insight of the month (SQL facts, LLM phrasing, template fallback, cache in `monthly_insights`).
 - `backend/tracker/bank_import/`: bank statement parsers (SBI Excel/PDF, Kotak PDF, Slice PDF) used by transaction import preview.
-- `backend/tracker/category_service.py`: also owns statement category suggestions (`suggest_categories`): exact merchant-key match against the user's own ledger; no match or a failed lookup leaves the category blank.
+- `backend/tracker/category_service.py`: system + custom categories, monthly budgets and dashboard picks (all in `users.preferences`); also owns statement category suggestions (`suggest_categories`): exact merchant-key match against the user's own ledger; no match or a failed lookup leaves the category blank.
 - `backend/chat/`: chat agent graph and chat API routes (thread + SQL scoped to user); schema/prompt include `bank`.
 - `backend/tests/`: backend tests.
 
@@ -36,14 +38,17 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
 
 ## Frontend structure
 
-- `frontend/src/App.tsx`: auth routes, protected shell, and navigation.
+- `frontend/src/App.tsx`: routes. `RequireAuth` guards everything past login; `RequireProfileBanks` sends a user with no banks to `/setup/banks`; `AuthenticatedShell` wraps pages in `components/layout/AppShell.tsx`, the sidebar layout (menu button on phones).
 - `frontend/src/lib/auth.tsx`: AuthProvider and token session helpers.
-- `frontend/src/pages/AuthPage.tsx`: login and register.
+- `frontend/src/pages/LandingPage.tsx`: public landing page.
+- `frontend/src/pages/AuthPage.tsx`: login and register (live password checklist from `lib/password.ts`).
+- `frontend/src/pages/BankSetupPage.tsx`, `SetupImportPage.tsx`, `SetupCategoriesPage.tsx`, `SetupBudgetsPage.tsx`: guided setup inside `components/setup/SetupLayout.tsx`. Budget suggestions from take-home income are computed in the browser and never sent. Finishing lands on `/overview?welcome=1`.
+- `frontend/src/pages/SettingsPage.tsx`: profile, appearance, password, banks (`components/settings/BanksManager.tsx`), categories and budgets (`components/settings/CategoryLimits.tsx`).
 - `frontend/src/pages/OverviewPage.tsx`: dashboard view with month and multi-bank filters.
 - `frontend/src/pages/SearchPage.tsx`: searchable transaction ledger with bank column/filter, edit/delete/export.
 - `frontend/src/components/data-table/`: reusable TanStack Table pieces (shell, sortable header, pagination, column visibility, filter select) driven in manual mode against server-side paging.
-- `frontend/src/pages/AddPage.tsx`: transaction create/import (CSV or bank statement) with review table; banks come from `/config/tracker`.
-- `frontend/src/pages/ChatPage.tsx`: chat UI with invoke/resume/exit flow.
+- `frontend/src/pages/AddPage.tsx`: Import Data page: transaction create/import (CSV or bank statement) with review table; banks are the user's active profile banks from `/config/tracker`.
+- `frontend/src/pages/ChatPage.tsx`: Parsel AI chat UI with invoke/resume/exit flow.
 - `frontend/src/api/`: fetch wrappers for API calls (Bearer token attached in `client.ts`).
 
 ## Runtime flow
@@ -61,23 +66,19 @@ flowchart LR
 
 ## API boundaries
 
-- Auth (public)
-  - `/auth/register`
-  - `/auth/login`
+- Auth
+  - `/auth/register`, `/auth/login` (public)
+  - `/auth/refresh`, `/auth/me` (GET/PATCH: profile, preferences such as theme), `/auth/change-password` (Bearer JWT)
 - Tracker (Bearer JWT required; data scoped to current user)
-  - `/config/tracker` — categories, payment methods, banks allowlist
+  - `/config/tracker` — categories, payment methods, the user's active banks, bank catalog
+  - `/banks` — list (active + inactive), add, `PATCH /banks/{bank}` (balance, opening month, active); `/banks/setup` returns the catalog, profile banks and banks found on existing transactions but not yet added
+  - `/categories` — list, add, rename (`PATCH`), delete; `PUT /categories/limits` saves many budgets and the dashboard picks (max 8) in one all-or-nothing write
   - `/transactions/*` — CRUD, search, CSV export, import preview/commit (CSV + statements)
   - `/dashboard/overview` — optional `banks=` filter; returns `active_banks`, per-category `prev_spend`/`txn_count` and per-bank `freshness`
   - `/dashboard/insight?month=YYYY-MM` — insight of the month. Facts come from SQL, the LLM (same model as Chat) only phrases them, and numbers it invents are rejected in favour of a template sentence. Cached per user and month in `monthly_insights`; the cache is reused until the month's transactions change. Separate from the overview so the LLM never slows the dashboard
-  - `PUT /categories/{name}/limit` — monthly category limit, stored in `users.preferences.category_limits` (no table)
+  - `PUT /categories/{name}/limit` — one monthly category limit, stored in `users.preferences.category_limits` (no table)
 - Chat (Bearer JWT required; threads and SQL scoped to current user)
   - `/chat/invoke`
   - `/chat/resume`
   - `/chat/exit`
   - If the LLM or a tool fails partway through a turn (e.g. a Groq 429), the call returns 200 with a technical-error reply as the assistant message, and the thread can still be resumed
-
-## Stitch integration notes
-
-- MCP config is stored in `.cursor/mcp.json`.
-- Design payload files are expected in `docs/design/`.
-- Frontend uses fallback route mapping in `docs/design/stitch-route-map.md` until full Stitch payloads are retrieved.

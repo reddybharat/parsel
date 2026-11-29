@@ -167,7 +167,7 @@ export function CategoryBudgetCards({
               {card.limit === null ? null : (
                 <>
                   {" "}
-                  of {formatInrAmount(card.limit, WHOLE_RUPEES)} · {Math.round(pct ?? 0)}%
+                  of {formatInrAmount(card.limit, WHOLE_RUPEES)}
                   <span className="ov-lt130"> · {leftLabel}</span>
                 </>
               )}
@@ -183,18 +183,21 @@ export function CategoryBudgetCards({
             ) : null}
 
             {pct !== null ? (
-              <div
-                role="progressbar"
-                aria-label={`${card.category} budget used`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.min(100, Math.round(pct))}
-                className="h-1.5 w-full shrink-0 bg-parsel-soft"
-              >
+              <div className="flex shrink-0 items-center gap-2">
                 <div
-                  className={`h-full ${pct > 100 ? "bg-parsel-outflow" : "bg-chart-1"}`}
-                  style={{ width: `${Math.min(100, pct)}%` }}
-                />
+                  role="progressbar"
+                  aria-label={`${card.category} budget used`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.min(100, Math.round(pct))}
+                  className="h-1.5 min-w-0 flex-1 bg-parsel-soft"
+                >
+                  <div
+                    className={`h-full ${pct > 100 ? "bg-parsel-outflow" : "bg-chart-1"}`}
+                    style={{ width: `${Math.min(100, pct)}%` }}
+                  />
+                </div>
+                <span className="shrink-0 tabular-nums text-[11px] text-parsel-muted">{Math.round(pct)}%</span>
               </div>
             ) : null}
 
