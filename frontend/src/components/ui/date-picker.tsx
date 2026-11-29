@@ -28,6 +28,7 @@ export function DatePicker({
   className,
   id,
   disabled = false,
+  "aria-label": ariaLabel,
 }: {
   value: string
   onChange: (value: string) => void
@@ -35,9 +36,12 @@ export function DatePicker({
   className?: string
   id?: string
   disabled?: boolean
+  /** Names the trigger when no <label> points at it; the picked date is appended so it stays announced. */
+  "aria-label"?: string
 }) {
   const [open, setOpen] = React.useState(false)
   const selected = isoToDate(value)
+  const shown = selected ? format(selected, "dd/MM/yyyy") : null
 
   return (
     <Popover open={open} onOpenChange={(next) => !disabled && setOpen(next)}>
@@ -47,6 +51,7 @@ export function DatePicker({
           type="button"
           variant="outline"
           disabled={disabled}
+          aria-label={ariaLabel && shown ? `${ariaLabel}: ${shown}` : ariaLabel}
           className={cn(
             "w-full justify-start text-left font-normal",
             !value && "text-muted-foreground",
@@ -54,7 +59,7 @@ export function DatePicker({
           )}
         >
           <CalendarIcon />
-          {selected ? format(selected, "dd/MM/yyyy") : <span>{placeholder}</span>}
+          {shown ?? <span>{placeholder}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">

@@ -29,6 +29,7 @@ export function CategorySelect({
   size = "default",
   invalid,
   disabled,
+  "aria-label": ariaLabel,
 }: {
   id?: string;
   value: string;
@@ -41,6 +42,7 @@ export function CategorySelect({
   size?: "xs" | "sm" | "default";
   invalid?: boolean;
   disabled?: boolean;
+  "aria-label"?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -98,6 +100,7 @@ export function CategorySelect({
         size={size}
         disabled={disabled}
         aria-invalid={invalid}
+        aria-label={ariaLabel}
       >
         {allowEmpty ? <NativeSelectOption value="">{placeholder}</NativeSelectOption> : null}
         {categories.map((item) => (

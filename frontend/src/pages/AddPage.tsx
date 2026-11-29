@@ -49,7 +49,24 @@ const BULK_PROGRESS: Record<Exclude<BulkStep, "idle">, { value: number; label: s
   done: { value: 100, label: "Import finished" },
 };
 
-export function AddPage() {
+// shortcut: matches the BankStatementPasswordError messages; switch to an error code if the preview API grows one.
+const LOCKED_FILE_ERROR = /password/i;
+
+/**
+ * `onImported` fires after rows are saved and `onReviewRowsChange` reports the review rows, so a
+ * host (the setup flow) can move on or warn about rows left behind. `variant="setup"` leads with
+ * the file upload, drops this page's own heading and folds manual entry away.
+ */
+export function AddPage({
+  onImported,
+  onReviewRowsChange,
+  variant = "page",
+}: {
+  onImported?: () => void;
+  onReviewRowsChange?: (rows: EditableImportRow[]) => void;
+  variant?: "page" | "setup";
+} = {}) {
+  const setup = variant === "setup";
   const {
     data: trackerConfig,
     isPending: loadingConfig,
@@ -64,8 +81,10 @@ export function AddPage() {
   const [reviewRows, setReviewRows] = useState<EditableImportRow[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
-  const [importBank, setImportBank] = useState("");
+  const [pickedBank, setImportBank] = useState("");
+  const importBank = pickedBank || (banks.length === 1 ? banks[0] : "");
   const [filePassword, setFilePassword] = useState("");
+  const [fileLocked, setFileLocked] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Lets the stable row callbacks below read the latest rows without re-creating themselves.
@@ -180,6 +199,7 @@ export function AddPage() {
         password: filePassword,
       });
       if (result.file_errors.length) {
+        if (result.file_errors.some((message) => LOCKED_FILE_ERROR.test(message))) setFileLocked(true);
         setReviewRows([]);
         setBulkStep("idle");
         setBulkFeedback({
@@ -242,6 +262,7 @@ export function AddPage() {
         void invalidateTrackerConfig();
       }
       setBulkStep("done");
+      onImported?.();
       const createdNote = result.created_categories.length
         ? ` Created ${result.created_categories.length} categor${result.created_categories.length === 1 ? "y" : "ies"}.`
         : "";
@@ -278,12 +299,40 @@ export function AddPage() {
     setReviewRows((current) => current.map((row) => recomputeRow(row, categories, banks)));
   }, [banks, categories]);
 
+  useEffect(() => {
+    onReviewRowsChange?.(reviewRows);
+  }, [onReviewRowsChange, reviewRows]);
+
+  const manualEntry = (
+    <Field>
+      <FieldLabel className={fieldLabelClass}>Type manually</FieldLabel>
+      <FieldDescription>
+        Opens a blank row in the review table. Add as many as you need.
+      </FieldDescription>
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          className="w-fit gap-1.5 max-sm:h-11"
+          onClick={onAddManualRow}
+          disabled={busyBulk || !importBank}
+        >
+          <Plus className="size-4" aria-hidden />
+          Add blank row
+        </Button>
+      </div>
+    </Field>
+  );
+
   return (
     <div
       className={cn(
-        "flex h-full min-h-0 flex-col gap-1.5",
+        "flex min-h-0 flex-col gap-1.5",
         // During review the table body owns the only scrollbar; otherwise the page scrolls.
-        reviewActive ? "overflow-hidden" : "overflow-y-auto",
+        // In setup the setup page is the scroller, and on phones the table just grows with it.
+        setup
+          ? reviewActive && "sm:h-full sm:overflow-hidden"
+          : cn("h-full", reviewActive ? "overflow-hidden" : "overflow-y-auto"),
       )}
     >
       {configError ? (
@@ -311,16 +360,18 @@ export function AddPage() {
             reviewActive && "flex min-h-0 flex-1 flex-col",
           )}
         >
-          <div className="border-b border-parsel-border px-6 py-4">
-            <h1 className="text-sm font-semibold uppercase tracking-wide text-parsel-neutral">
-              Add transactions
-            </h1>
-            <p className="mt-1 text-xs text-parsel-muted">
-              {reviewActive
-                ? "Nothing is saved until you import. Fill categories, fix red fields, then import selected rows."
-                : "Choose a bank, then type rows or upload a file — you always review before saving."}
-            </p>
-          </div>
+          {setup ? null : (
+            <div className="border-b border-parsel-border px-6 py-4">
+              <h1 className="text-sm font-semibold uppercase tracking-wide text-parsel-neutral">
+                Add transactions
+              </h1>
+              <p className="mt-1 text-xs text-parsel-muted">
+                {reviewActive
+                  ? "Nothing is saved until you import. Fill categories, fix red fields, then import selected rows."
+                  : "Choose a bank, then type rows or upload a file — you always review before saving."}
+              </p>
+            </div>
+          )}
           <section className={cn("p-6 md:p-8", reviewActive && "flex min-h-0 flex-1 flex-col")}>
             <FieldGroup className={cn(reviewActive && "min-h-0 flex-1 gap-4")}>
               {reviewActive ? null : (
@@ -352,44 +403,28 @@ export function AddPage() {
                     </NativeSelect>
                   </Field>
 
-                  <div
-                    className={cn(
-                      "flex flex-col gap-5 border border-parsel-border p-4",
-                      !importBank && "opacity-60",
-                    )}
-                  >
+                  <div className="flex flex-col gap-5 border border-parsel-border p-4">
                     <div className="min-w-0">
                       <p className={fieldLabelClass}>2 · Add rows</p>
                       <p className="mt-1 text-xs text-parsel-muted">
-                        {importBank
-                          ? "Pick one path — type manually, or upload a file."
-                          : "Select a bank above to continue."}
+                        {!importBank
+                          ? "Select a bank above to continue."
+                          : setup
+                            ? "Upload a statement, or type rows by hand."
+                            : "Pick one path — type manually, or upload a file."}
                       </p>
                     </div>
 
-                    <Field>
-                      <FieldLabel className={fieldLabelClass}>Type manually</FieldLabel>
-                      <FieldDescription>
-                        Opens a blank row in the review table. Add as many as you need.
-                      </FieldDescription>
-                      <div>
-                        <Button
-                          type="button"
-                          className="w-fit gap-1.5"
-                          onClick={onAddManualRow}
-                          disabled={busyBulk || !importBank}
-                        >
-                          <Plus className="size-4" aria-hidden />
-                          Add blank row
-                        </Button>
-                      </div>
-                    </Field>
-
-                    <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wide text-parsel-muted">
-                      <span className="h-px flex-1 bg-parsel-border" />
-                      or upload a file
-                      <span className="h-px flex-1 bg-parsel-border" />
-                    </div>
+                    {setup ? null : (
+                      <>
+                        {manualEntry}
+                        <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wide text-parsel-muted">
+                          <span className="h-px flex-1 bg-parsel-border" />
+                          or upload a file
+                          <span className="h-px flex-1 bg-parsel-border" />
+                        </div>
+                      </>
+                    )}
 
                     <Field>
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -408,7 +443,12 @@ export function AddPage() {
                           Download CSV Template
                         </Button>
                       </div>
+                      <FieldDescription className="-mt-1 text-xs">
+                        Statements we can read: SBI (Excel or PDF), Kotak (PDF), Slice (PDF). Any
+                        bank: the CSV template.
+                      </FieldDescription>
 
+                      {setup && !fileLocked ? null : (
                       <div className="mb-3 max-w-xs">
                         <label
                           htmlFor="file-password"
@@ -424,8 +464,10 @@ export function AddPage() {
                           onChange={(e) => setFilePassword(e.target.value)}
                           disabled={busyBulk || !importBank}
                           placeholder="Optional"
+                          autoFocus={setup}
                         />
                       </div>
+                      )}
 
                       <input
                         id="bulk-csv"
@@ -458,7 +500,7 @@ export function AddPage() {
                           dragActive && "border-parsel-primary bg-parsel-soft",
                         )}
                       >
-                        <span className="inline-flex h-9 shrink-0 items-center gap-2 bg-parsel-primary px-3 text-xs font-semibold uppercase tracking-wide text-white">
+                        <span className="inline-flex h-9 shrink-0 items-center gap-2 bg-primary px-3 text-xs font-semibold uppercase tracking-wide text-primary-foreground">
                           <Upload className="size-3.5" aria-hidden />
                           Choose file
                         </span>
@@ -466,18 +508,34 @@ export function AddPage() {
                           {fileName ?? "Drop .csv, .xlsx, or .pdf here"}
                         </span>
                       </label>
-                      <div className="mt-3">
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
                         <Button
                           type="button"
+                          variant="outline"
                           className="w-fit gap-1.5"
                           onClick={onStartFileImport}
                           disabled={busyBulk || !importBank || !pendingFile}
+                          aria-describedby={pendingFile ? undefined : "import-file-hint"}
                         >
                           <Upload className="size-4" aria-hidden />
                           Import
                         </Button>
+                        {pendingFile ? null : (
+                          <span id="import-file-hint" className="text-xs text-parsel-muted">
+                            Choose a file first.
+                          </span>
+                        )}
                       </div>
                     </Field>
+
+                    {setup ? (
+                      <details className="border-t border-parsel-border pt-3">
+                        <summary className="cursor-pointer py-2 text-xs font-semibold uppercase tracking-wide text-parsel-muted hover:text-parsel-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:py-3">
+                          Or type rows by hand
+                        </summary>
+                        <div className="pt-3">{manualEntry}</div>
+                      </details>
+                    ) : null}
                   </div>
                 </>
               )}
@@ -534,7 +592,7 @@ export function AddPage() {
                       >
                         Start over
                       </Button>
-                      {(bulkStep === "importing" || bulkStep === "done") && (
+                      {!setup && (bulkStep === "importing" || bulkStep === "done") && (
                         <Button asChild type="button" variant="outline">
                           <Link to="/ledger/search">View ledger</Link>
                         </Button>
