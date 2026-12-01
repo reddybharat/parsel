@@ -20,7 +20,7 @@ Scripts for non-developers live in `run-parsel/<os>/` (`windows`, `macos`, `linu
 - `backend/tracker/`: transactions, dashboard services, constants, schemas, routers (scoped by `user_id`).
 - `backend/tracker/bank_service.py`: profile banks (`user_banks`: name, opening balance, opening month, active flag). One name check: catalog names match case-insensitively, custom names up to 40 chars without `/` or `\`; stored spelling is the profile's.
 - `backend/tracker/insight_service.py`: insight of the month (SQL facts, LLM phrasing, template fallback, cache in `monthly_insights`).
-- `backend/tracker/bank_import/`: bank statement parsers (SBI Excel/PDF, Kotak PDF, Slice PDF) used by transaction import preview.
+- `backend/tracker/bank_import/`: bank statement parsers (SBI Excel/PDF, Kotak PDF, Slice PDF, HDFC PDF) used by transaction import preview.
 - `backend/tracker/category_service.py`: system + custom categories, monthly budgets and dashboard picks (all in `users.preferences`); also owns statement category suggestions (`suggest_categories`): exact merchant-key match against the user's own ledger; no match or a failed lookup leaves the category blank.
 - `backend/chat/`: chat agent graph and chat API routes (thread + SQL scoped to user); schema/prompt include `bank`.
 - `backend/tests/`: backend tests.

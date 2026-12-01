@@ -99,7 +99,7 @@ export type TrackerConfig = {
   payment_methods: string[];
   /** Active profile bank names — used for transaction entry + import dropdowns. */
   banks: string[];
-  /** All known institutions (SBI / Kotak / Slice) for the "add bank" picker. */
+  /** All known institutions (SBI / Kotak / Slice / HDFC) for the "add bank" picker. */
   bank_catalog: string[];
 };
 

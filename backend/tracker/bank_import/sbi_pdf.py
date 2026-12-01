@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from datetime import date
 from typing import Optional
 
 from tracker.bank_import.errors import BankStatementParseError
@@ -11,6 +10,7 @@ from tracker.bank_import.pdf_common import (
     StatementRawRow,
     extract_pdf_text_pages,
     format_amount,
+    parse_dmy_date,
     parse_money,
 )
 
@@ -45,17 +45,6 @@ _PAGE_CHROME = (
     "statement of account",
     "state bank of india",
 )
-
-
-def _parse_dmy(text: str) -> Optional[str]:
-    match = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", (text or "").strip())
-    if not match:
-        return None
-    day, month, year = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-    try:
-        return date(year, month, day).isoformat()
-    except ValueError:
-        return None
 
 
 def _is_stop(line: str) -> bool:
@@ -164,7 +153,7 @@ def parse_sbi_pdf_statement_text(text: str) -> list[StatementRawRow]:
         if start:
             # Previous block without a money line is dropped.
             flush_incomplete()
-            iso_date = _parse_dmy(start.group(1))
+            iso_date = parse_dmy_date(start.group(1))
             if not iso_date:
                 continue
             current_date = iso_date

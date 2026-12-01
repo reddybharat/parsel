@@ -94,11 +94,11 @@ async def _add(user_id: uuid.UUID, bank: str) -> bank_service.UserBankInfo:
 
 async def test_custom_and_catalog_banks_saved_and_listed_catalog_first(real_user):
     assert (await _add(real_user, "sbi")).bank == "SBI"
-    assert (await _add(real_user, "HDFC")).bank == "HDFC"
+    assert (await _add(real_user, "ICICI")).bank == "ICICI"
     assert (await _add(real_user, "Axis")).bank == "Axis"
     assert (await _add(real_user, "Kotak")).bank == "Kotak"
     assert await bank_service.list_profile_bank_names(real_user) == [
-        "SBI", "Kotak", "Axis", "HDFC",
+        "SBI", "Kotak", "Axis", "ICICI",
     ]
     with pytest.raises(ValueError, match="at most 40"):
         await _add(real_user, "x" * 41)
@@ -106,7 +106,7 @@ async def test_custom_and_catalog_banks_saved_and_listed_catalog_first(real_user
 
 async def test_unregistered_suggestions_stay_catalog_only(real_user):
     async with get_connection() as session:
-        for bank in ("HDFC", "Slice"):
+        for bank in ("ICICI", "Slice"):
             session.add(
                 Transaction(
                     id=uuid.uuid4(), user_id=real_user, amount=1, is_debit=True,
@@ -117,17 +117,17 @@ async def test_unregistered_suggestions_stay_catalog_only(real_user):
 
 
 async def test_transaction_requires_custom_bank_on_profile(real_user):
-    await _add(real_user, "HDFC")
-    assert await bank_service.assert_bank_writable(real_user, "  HDFC ") == "HDFC"
+    await _add(real_user, "ICICI")
+    assert await bank_service.assert_bank_writable(real_user, "  ICICI ") == "ICICI"
     with pytest.raises(ValueError, match="not an active bank"):
         await bank_service.assert_bank_writable(real_user, "Axis")
 
 
 async def test_bank_filter_returns_custom_bank_rows(real_user):
-    await _add(real_user, "HDFC")
+    await _add(real_user, "ICICI")
     await _add(real_user, "SBI")
     async with get_connection() as session:
-        for bank in ("HDFC", "SBI"):
+        for bank in ("ICICI", "SBI"):
             session.add(
                 Transaction(
                     id=uuid.uuid4(), user_id=real_user, amount=10, is_debit=True,
@@ -135,25 +135,25 @@ async def test_bank_filter_returns_custom_bank_rows(real_user):
                     description=f"on {bank}",
                 )
             )
-    overview = await get_dashboard_overview(user_id=real_user, banks=[" HDFC"])
-    assert [item["bank"] for item in overview["recent"]["items"]] == ["HDFC"]
+    overview = await get_dashboard_overview(user_id=real_user, banks=[" ICICI"])
+    assert [item["bank"] for item in overview["recent"]["items"]] == ["ICICI"]
 
 
 async def test_pdf_import_for_custom_bank_is_not_supported(real_user):
-    await _add(real_user, "HDFC")
+    await _add(real_user, "ICICI")
     preview = await preview_transactions_import(
-        b"%PDF-1.4", user_id=real_user, bank="HDFC", filename="statement.pdf"
+        b"%PDF-1.4", user_id=real_user, bank="ICICI", filename="statement.pdf"
     )
     assert preview.rows == []
-    assert "PDF statement import for HDFC is not supported yet" in preview.file_errors[0]
+    assert "PDF statement import for ICICI is not supported yet" in preview.file_errors[0]
 
 
 async def test_custom_bank_matches_profile_ignoring_case(real_user):
-    await _add(real_user, "HDFC")
+    await _add(real_user, "ICICI")
     with pytest.raises(HTTPException) as exc:
-        await _add(real_user, "hdfc")
+        await _add(real_user, "icici")
     assert exc.value.status_code == 409
-    assert await bank_service.assert_bank_writable(real_user, "hdfc") == "HDFC"
+    assert await bank_service.assert_bank_writable(real_user, "icici") == "ICICI"
 
 
 async def test_csv_preview_flags_row_bank_not_on_profile(real_user):
@@ -161,7 +161,7 @@ async def test_csv_preview_flags_row_bank_not_on_profile(real_user):
     csv_bytes = (
         b"transaction_date,category,amount,is_debit,bank\n"
         b"2026-03-01,Grocery,100,true,sbi\n"
-        b"2026-03-02,Grocery,50,true,HDFC\n"
+        b"2026-03-02,Grocery,50,true,ICICI\n"
     )
     preview = await preview_transactions_import(csv_bytes, user_id=real_user, bank="SBI")
     ready, other = preview.rows
@@ -176,13 +176,13 @@ async def test_csv_import_skips_rows_for_banks_not_on_profile(real_user):
     csv_bytes = (
         b"transaction_date,category,amount,is_debit,bank\n"
         b"2026-03-01,Grocery,100,true,sbi\n"
-        b"2026-03-02,Grocery,50,true,HDFC\n"
+        b"2026-03-02,Grocery,50,true,ICICI\n"
     )
     inserted, errors, _ = await import_transactions_from_csv(
         csv_bytes, user_id=real_user, bank="SBI"
     )
     assert inserted == 1
-    assert any('"HDFC" is not an active bank' in error for error in errors)
+    assert any('"ICICI" is not an active bank' in error for error in errors)
     async with get_connection() as session:
         banks = (
             await session.execute(select(Transaction.bank).where(Transaction.user_id == real_user))
@@ -191,11 +191,11 @@ async def test_csv_import_skips_rows_for_banks_not_on_profile(real_user):
 
 
 async def test_reviewed_import_stores_profile_spelling(real_user):
-    await _add(real_user, "HDFC")
+    await _add(real_user, "ICICI")
     payload = ReviewedImportRequest(
         rows=[
             ReviewedImportRow(
-                source_row=2, amount=100, category="Grocery", bank="hdfc",
+                source_row=2, amount=100, category="Grocery", bank="icici",
                 transaction_date=date(2026, 3, 1), is_debit=True,
             )
         ],
@@ -207,7 +207,7 @@ async def test_reviewed_import_stores_profile_spelling(real_user):
         banks = (
             await session.execute(select(Transaction.bank).where(Transaction.user_id == real_user))
         ).scalars().all()
-    assert banks == ["HDFC"]
+    assert banks == ["ICICI"]
 
 
 def test_bank_name_rejects_path_separators():
@@ -227,11 +227,11 @@ async def test_csv_import_creates_no_category_for_skipped_rows(real_user):
     await _add(real_user, "SBI")
     csv_bytes = (
         b"transaction_date,category,amount,is_debit,bank\n"
-        b"2026-03-02,Pets,50,true,HDFC\n"
+        b"2026-03-02,Pets,50,true,ICICI\n"
     )
     inserted, errors, created = await import_transactions_from_csv(
         csv_bytes, user_id=real_user, bank="SBI", create_missing_categories=True
     )
     assert inserted == 0 and created == []
-    assert any('"HDFC" is not an active bank' in error for error in errors)
+    assert any('"ICICI" is not an active bank' in error for error in errors)
     assert "Pets" not in {info.name for info in await list_categories(real_user)}

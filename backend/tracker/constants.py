@@ -18,12 +18,14 @@ BANKS = [
     "SBI",
     "Kotak",
     "Slice",
+    "HDFC",
 ]
 BANK_NAME_MAX_LENGTH = 40
 BANK_NAME_FORBIDDEN_CHARS = ("/", "\\")
 BANK_SBI = "SBI"
 BANK_KOTAK = "Kotak"
 BANK_SLICE = "Slice"
+BANK_HDFC = "HDFC"
 
 # Used in spend aggregates (trend, monthly spend); not treated as consumption.
 INVESTMENTS_CATEGORY = "Investments"

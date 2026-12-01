@@ -159,6 +159,17 @@ def parse_mon_date(text: str) -> Optional[str]:
         return None
 
 
+def parse_dmy_date(text: str) -> Optional[str]:
+    match = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", (text or "").strip())
+    if not match:
+        return None
+    day, month, year = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    try:
+        return date(year, month, day).isoformat()
+    except ValueError:
+        return None
+
+
 def infer_is_debit(
     prev_balance: Decimal,
     amount: Decimal,

@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { EmptyState } from "../components/feedback/EmptyState";
 import { InlineProgress } from "../components/feedback/InlineProgress";
 import { StatusAlert, type FeedbackMessage } from "../components/feedback/StatusAlert";
+import { AddBankDrawer } from "@/components/settings/AddBankDrawer";
 import { ImportReviewTable } from "../components/transactions/ImportReviewTable";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +50,8 @@ const BULK_PROGRESS: Record<Exclude<BulkStep, "idle">, { value: number; label: s
   done: { value: 100, label: "Import finished" },
 };
 
+const ADD_BANK_VALUE = "__add_bank__";
+
 // shortcut: matches the BankStatementPasswordError messages; switch to an error code if the preview API grows one.
 const LOCKED_FILE_ERROR = /password/i;
 
@@ -82,6 +85,7 @@ export function AddPage({
   const [fileName, setFileName] = useState<string | null>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pickedBank, setImportBank] = useState("");
+  const [addBankOpen, setAddBankOpen] = useState(false);
   const importBank = pickedBank || (banks.length === 1 ? banks[0] : "");
   const [filePassword, setFilePassword] = useState("");
   const [fileLocked, setFileLocked] = useState(false);
@@ -387,6 +391,10 @@ export function AddPage({
                       id="import-bank"
                       value={importBank}
                       onChange={(e) => {
+                        if (e.target.value === ADD_BANK_VALUE) {
+                          setAddBankOpen(true);
+                          return;
+                        }
                         setImportBank(e.target.value);
                         setBulkFeedback(null);
                       }}
@@ -400,7 +408,13 @@ export function AddPage({
                           {item}
                         </NativeSelectOption>
                       ))}
+                      <NativeSelectOption value={ADD_BANK_VALUE}>+ Add bank…</NativeSelectOption>
                     </NativeSelect>
+                    <AddBankDrawer
+                      open={addBankOpen}
+                      onOpenChange={setAddBankOpen}
+                      onAdded={(created) => setImportBank(created.bank)}
+                    />
                   </Field>
 
                   <div className="flex flex-col gap-5 border border-parsel-border p-4">
@@ -444,7 +458,7 @@ export function AddPage({
                         </Button>
                       </div>
                       <FieldDescription className="-mt-1 text-xs">
-                        Statements we can read: SBI (Excel or PDF), Kotak (PDF), Slice (PDF). Any
+                        Statements we can read: SBI (Excel or PDF), Kotak (PDF), Slice (PDF), HDFC (PDF). Any
                         bank: the CSV template.
                       </FieldDescription>
 

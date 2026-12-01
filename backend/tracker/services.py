@@ -28,6 +28,7 @@ from tracker.category_service import (
 from tracker.bank_import import (
     BankStatementParseError,
     BankStatementPasswordError,
+    extract_hdfc_pdf_rows,
     extract_kotak_pdf_rows,
     extract_sbi_pdf_rows,
     extract_sbi_rows,
@@ -35,6 +36,7 @@ from tracker.bank_import import (
 )
 from tracker import bank_service
 from tracker.constants import (
+    BANK_HDFC,
     BANK_KOTAK,
     BANK_SBI,
     BANK_SLICE,
@@ -834,6 +836,33 @@ async def _parse_kotak_pdf_rows_for_preview(
     )
 
 
+    stripped = content.lstrip()
+    if stripped.startswith(_PDF_MAGIC):
+        return "pdf"
+    # Encrypted Office wrappers use OLE CFB; plain .xlsx is a zip.
+    if content.startswith(_OLE_CFB_MAGIC) or content.startswith(b"PK"):
+        return "xlsx"
+    return "csv"
+
+
+async def _parse_hdfc_pdf_rows_for_preview(
+    content: bytes,
+    *,
+    user_id: uuid.UUID,
+    bank: str,
+    password: Optional[str],
+) -> tuple[list[ImportPreviewRow], list[str], list[str]]:
+    try:
+        raw_rows = extract_hdfc_pdf_rows(content, password=password)
+    except BankStatementPasswordError as exc:
+        return [], [str(exc)], []
+    except BankStatementParseError as exc:
+        return [], [str(exc)], []
+    return await _preview_from_statement_rows(
+        raw_rows, user_id=user_id, bank=bank
+    )
+
+
 _OLE_CFB_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _PDF_MAGIC = b"%PDF"
 
@@ -853,7 +882,6 @@ def _detect_import_kind(filename: Optional[str], content: bytes) -> str:
     if content.startswith(_OLE_CFB_MAGIC) or content.startswith(b"PK"):
         return "xlsx"
     return "csv"
-
 
 async def _parse_csv_transaction_rows(
     content: bytes,
@@ -1027,6 +1055,15 @@ async def preview_transactions_import(
                     password=password,
                 )
             )
+        elif bank == BANK_HDFC:
+            preview_rows, file_errors, category_names = (
+                await _parse_hdfc_pdf_rows_for_preview(
+                    content,
+                    user_id=user_id,
+                    bank=bank,
+                    password=password,
+                )
+            )
         elif bank == BANK_SBI:
             preview_rows, file_errors, category_names = (
                 await _parse_sbi_pdf_rows_for_preview(
@@ -1039,7 +1076,7 @@ async def preview_transactions_import(
         else:
             msg = (
                 f"PDF statement import for {bank} is not supported yet. "
-                "Use a CSV template, or choose SBI/Kotak/Slice for their PDF statements."
+                "Use a CSV template, or choose SBI/Kotak/Slice/HDFC for their PDF statements."
             )
             return ImportPreviewResponse(
                 rows=[],

@@ -2,9 +2,9 @@ import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Pencil, Plus } from "lucide-react";
 
-import { createBank, updateBank } from "@/api/tracker";
+import { updateBank } from "@/api/tracker";
 import { StatusAlert } from "@/components/feedback/StatusAlert";
-import { BankPicker, OTHER_BANK } from "@/components/settings/BankPicker";
+import { AddBankDrawer } from "@/components/settings/AddBankDrawer";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -17,12 +17,9 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { OPENING_BALANCE_REQUIRED, banksQueryOptions, setProfileBanks } from "@/lib/banksQuery";
-import { currentMonthValue, formatMonthValueLabel, invalidateDashboardOverview } from "@/lib/dashboardQuery";
+import { formatMonthValueLabel, invalidateDashboardOverview } from "@/lib/dashboardQuery";
 import { formatInrAmount } from "@/lib/format";
-import { trackerConfigQueryOptions } from "@/lib/trackerConfigQuery";
 import type { ProfileBank } from "@/lib/types";
-
-type AddForm = { bank: string; other_name: string; opening_balance: string; opening_month: string };
 
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -30,82 +27,12 @@ function errorMessage(err: unknown, fallback: string): string {
 
 export function BanksManager() {
   const { data: banks = [], isPending } = useQuery(banksQueryOptions());
-  const { data: trackerConfig } = useQuery(trackerConfigQueryOptions());
-  const catalog = trackerConfig?.bank_catalog ?? [];
-
-  const addedNames = new Set(banks.map((b) => b.bank));
-  const available = catalog.filter((name) => !addedNames.has(name));
 
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busyBank, setBusyBank] = useState<string | null>(null);
 
   const [addOpen, setAddOpen] = useState(false);
-  const [addForm, setAddForm] = useState<AddForm>({
-    bank: "",
-    other_name: "",
-    opening_balance: "",
-    opening_month: currentMonthValue(),
-  });
-  const [addError, setAddError] = useState<string | null>(null);
-  const [addBusy, setAddBusy] = useState(false);
-
   const [editing, setEditing] = useState<ProfileBank | null>(null);
-
-  function openAdd() {
-    setAddForm({
-      bank: available[0] ?? OTHER_BANK,
-      other_name: "",
-      opening_balance: "",
-      opening_month: currentMonthValue(),
-    });
-    setAddError(null);
-    setAddOpen(true);
-  }
-
-  function handleAddOpenChange(next: boolean) {
-    if (addBusy) return;
-    setAddOpen(next);
-    if (!next) setAddError(null);
-  }
-
-  async function handleAdd(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    const balance = Number(addForm.opening_balance);
-    const bankName =
-      addForm.bank === OTHER_BANK ? addForm.other_name.trim().replace(/\s+/g, " ") : addForm.bank;
-    if (!bankName) {
-      setAddError(addForm.bank === OTHER_BANK ? "Enter the bank name." : "Please select a bank.");
-      return;
-    }
-    if (!addForm.opening_balance.trim()) {
-      setAddError(OPENING_BALANCE_REQUIRED);
-      return;
-    }
-    if (!Number.isFinite(balance) || balance < 0) {
-      setAddError("Opening balance must be zero or more.");
-      return;
-    }
-    if (!addForm.opening_month) {
-      setAddError("Please choose an opening month.");
-      return;
-    }
-    setAddBusy(true);
-    setAddError(null);
-    try {
-      const created = await createBank({
-        bank: bankName,
-        opening_balance: balance,
-        opening_month: addForm.opening_month,
-      });
-      setProfileBanks([...banks, created]);
-      void invalidateDashboardOverview();
-      setAddOpen(false);
-    } catch (err) {
-      setAddError(errorMessage(err, "Could not add bank."));
-    } finally {
-      setAddBusy(false);
-    }
-  }
 
   async function toggleActive(bank: ProfileBank, nextActive: boolean) {
     setBusyBank(bank.bank);
@@ -132,7 +59,7 @@ export function BanksManager() {
           size="sm"
           variant="outline"
           className="rounded-none shadow-none"
-          onClick={openAdd}
+          onClick={() => setAddOpen(true)}
         >
           <Plus className="size-3.5" />
           Add bank
@@ -190,66 +117,7 @@ export function BanksManager() {
         </ul>
       )}
 
-      <Drawer open={addOpen} onOpenChange={handleAddOpenChange}>
-        <DrawerContent className="sm:max-w-md" showCloseButton={!addBusy}>
-          <DrawerHeader>
-            <DrawerTitle className="text-xl font-semibold tracking-tight text-parsel-neutral">
-              Add bank
-            </DrawerTitle>
-          </DrawerHeader>
-          <form onSubmit={(e) => void handleAdd(e)} noValidate className="flex min-h-0 flex-1 flex-col gap-4">
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-              <BankPicker
-                id="add-bank-name"
-                available={available}
-                bank={addForm.bank}
-                otherName={addForm.other_name}
-                onChange={(patch) => setAddForm((prev) => ({ ...prev, ...patch }))}
-                disabled={addBusy}
-              />
-              <Field>
-                <FieldLabel htmlFor="add-bank-balance">Opening balance (₹)</FieldLabel>
-                <Input
-                  id="add-bank-balance"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  inputMode="decimal"
-                  value={addForm.opening_balance}
-                  onChange={(e) => setAddForm((prev) => ({ ...prev, opening_balance: e.target.value }))}
-                  disabled={addBusy}
-                  autoFocus
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="add-bank-month">Opening month</FieldLabel>
-                <Input
-                  id="add-bank-month"
-                  type="month"
-                  value={addForm.opening_month}
-                  onChange={(e) => setAddForm((prev) => ({ ...prev, opening_month: e.target.value }))}
-                  disabled={addBusy}
-                />
-                <FieldDescription>The balance as of the 1st of this month.</FieldDescription>
-              </Field>
-              {addError ? <p role="alert" className="text-sm text-destructive">{addError}</p> : null}
-            </div>
-            <DrawerFooter className="shrink-0">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={addBusy}
-                onClick={() => handleAddOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={addBusy}>
-                {addBusy ? "Adding…" : "Add bank"}
-              </Button>
-            </DrawerFooter>
-          </form>
-        </DrawerContent>
-      </Drawer>
+      <AddBankDrawer open={addOpen} onOpenChange={setAddOpen} />
 
       <EditBankDrawer bank={editing} onClose={() => setEditing(null)} />
     </>
