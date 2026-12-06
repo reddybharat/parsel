@@ -55,19 +55,6 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
 - `frontend/src/pages/ChatPage.tsx`: Parsel AI chat UI with invoke/resume/exit flow.
 - `frontend/src/api/`: fetch wrappers for API calls (Bearer token attached in `client.ts`).
 
-## Runtime flow
-
-```mermaid
-flowchart LR
-  FE[React frontend] --> API[FastAPI backend]
-  API --> Auth[auth register and login]
-  API --> Tracker[tracker routers and services]
-  API --> Chat[chat router and agent]
-  Auth --> DB[(SQLite file)]
-  Tracker --> DB
-  Chat --> DB
-```
-
 ## API boundaries
 
 - Auth
