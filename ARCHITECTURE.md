@@ -2,6 +2,10 @@
 
 Parsel is a local app: a FastAPI backend and a React frontend running on the user's own machine, with all data in one SQLite file. The only outbound network call is to Groq, and only when `GROQ_API_KEY` is set.
 
+![Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Parsel AI agent; both use one local SQLite file, and only the optional Groq calls leave the computer.](docs/diagrams/architecture.svg)
+
+<sub>Source: [docs/diagrams/architecture.html](docs/diagrams/architecture.html) (open it in a browser). After editing it, re-export the SVG with the diagram-design skill's `export_svg.py --system-fonts`.</sub>
+
 - `backend/` for FastAPI APIs, domain logic, and database access.
 - `frontend/` for the React UI.
 
