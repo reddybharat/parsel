@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ChevronsUpDown, LogOut, Menu, X } from "lucide-react";
 
@@ -101,7 +101,7 @@ function NavUser({
         <button
           type="button"
           aria-label={`Account menu, ${primaryLabel}`}
-          className="flex w-full items-center gap-2.5 rounded-none border border-parsel-border bg-parsel-soft p-2.5 text-left transition hover:bg-parsel-surface focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary"
+          className="press flex w-full items-center gap-2.5 rounded-none border border-parsel-border bg-parsel-soft p-2.5 text-left [--press:0.98] hover:bg-parsel-surface focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary"
         >
           <Avatar className="h-8 w-8 rounded-none" aria-hidden>
             <AvatarFallback className="rounded-none bg-parsel-avatar-bg text-xs font-semibold text-parsel-secondary">
@@ -154,17 +154,52 @@ function NavUser({
 }
 
 // min-h-11 gives 44px tap targets in the phone menu; the desktop rail keeps its compact rows.
+// The active fill is the sliding indicator in ShellNav, so the link itself stays transparent.
 function navLinkClass({ isActive }: { isActive: boolean }): string {
-  return `flex min-h-11 items-center gap-2.5 rounded-none px-2.5 py-2 text-sm font-medium transition md:min-h-0 ${
-    isActive
-      ? "bg-parsel-nav-active-bg text-parsel-nav-active-text"
-      : "text-parsel-muted hover:bg-parsel-soft hover:text-parsel-text"
+  return `press relative z-10 flex min-h-11 items-center gap-2.5 rounded-none px-2.5 py-2 text-sm font-medium [--press:0.98] md:min-h-0 ${
+    isActive ? "text-parsel-nav-active-text" : "text-parsel-muted hover:bg-parsel-soft hover:text-parsel-text"
   }`;
 }
 
+/** One ink block slides to the active link (240ms), so the rail reads as a single indicator moving. */
+function useNavIndicator(pathname: string) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const indicatorRef = useRef<HTMLSpanElement>(null);
+  const placedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    const indicator = indicatorRef.current;
+    if (!container || !indicator) return;
+    const place = (): void => {
+      const active = container.querySelector<HTMLElement>('a[aria-current="page"]');
+      indicator.style.opacity = active ? "1" : "0";
+      if (!active) return;
+      // The first placement jumps there; later route changes slide.
+      indicator.style.transition = placedRef.current ? "" : "none";
+      indicator.style.transform = `translateY(${active.offsetTop}px)`;
+      indicator.style.height = `${active.offsetHeight}px`;
+      placedRef.current = true;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [pathname]);
+
+  return { containerRef, indicatorRef };
+}
+
 function ShellNav({ onNavigate, account }: { onNavigate?: () => void; account: React.ReactNode }): JSX.Element {
+  const { pathname } = useLocation();
+  const { containerRef, indicatorRef } = useNavIndicator(pathname);
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col">
+    <div ref={containerRef} className="relative flex min-h-0 w-full flex-1 flex-col">
+      <span
+        ref={indicatorRef}
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 bg-parsel-nav-active-bg opacity-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none"
+      />
       <nav aria-label="Main" className="space-y-0.5">
         {NAV_ITEMS.map((item) => (
           <NavLink

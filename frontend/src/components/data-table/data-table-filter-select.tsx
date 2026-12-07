@@ -43,16 +43,22 @@ export function DataTableFilterSelect({
             disabled={disabled}
             className={cn(
               "h-8 max-w-[13rem] gap-1.5 border-parsel-border px-2.5 text-xs font-normal",
+              // An active filter outlines the button cyan; the picked value pops in.
               active
-                ? "border-parsel-nav-active-bg bg-parsel-nav-active-bg text-parsel-nav-active-text hover:bg-parsel-nav-active-bg hover:text-parsel-nav-active-text"
+                ? "border-r-0 border-parsel-primary text-parsel-text hover:border-parsel-primary"
                 : "text-parsel-muted hover:text-parsel-text",
-              active && "border-r-0",
             )}
           >
             <span className="truncate">
-              {active ? `${label}: ${selected?.label ?? value}` : label}
+              {active ? (
+                <>
+                  {label}: <span key={value} className="count-pop inline-block font-medium">{selected?.label ?? value}</span>
+                </>
+              ) : (
+                label
+              )}
             </span>
-            {active ? null : <ChevronDown className="opacity-50" />}
+            {active ? null : <ChevronDown className="chev opacity-50" />}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="max-h-72 w-52 overflow-y-auto">
@@ -80,7 +86,7 @@ export function DataTableFilterSelect({
           type="button"
           onClick={() => onChange("")}
           aria-label={`Clear ${label} filter`}
-          className="flex h-8 items-center border border-l-0 border-parsel-nav-active-bg bg-parsel-nav-active-bg pr-2 text-parsel-nav-active-text transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="flex h-8 items-center border border-l-0 border-parsel-primary bg-background pr-2 text-parsel-muted transition-colors hover:text-parsel-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <X className="size-3.5" />
         </button>

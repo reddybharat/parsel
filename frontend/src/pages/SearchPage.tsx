@@ -11,7 +11,8 @@ import { useSearchParams } from "react-router-dom";
 
 import { DataTable } from "@/components/data-table/data-table";
 import { DataTablePagination } from "@/components/data-table/data-table-pagination";
-import { StatusAlert, type FeedbackMessage } from "@/components/feedback/StatusAlert";
+import { StatusAlert } from "@/components/feedback/StatusAlert";
+import { Toast, type ToastMessage } from "@/components/feedback/Toast";
 import { AddTransactionDrawer } from "@/components/transactions/AddTransactionDrawer";
 import { ConfirmDeleteDialog } from "@/components/transactions/ConfirmDeleteDialog";
 import { EditTransactionDialog } from "@/components/transactions/EditTransactionDialog";
@@ -39,6 +40,10 @@ import type { Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A deleted row slides out this long before the table closes the gap. */
+const ROW_EXIT_MS = 190;
+/** Matches the .flash animation, after which the new-row marker is dropped. */
+const ROW_FLASH_MS = 1400;
 /** Table min width with 0, 1 or 2 of the 11.5rem timestamp columns shown (static strings for Tailwind). */
 const LEDGER_MIN_WIDTH_BY_TIMESTAMP_COLUMNS = [
   "[&_table]:min-w-[56rem]",
@@ -113,7 +118,14 @@ export function SearchPage() {
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [deleting, setDeleting] = useState<Transaction | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<FeedbackMessage | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [leavingId, setLeavingId] = useState<string | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  function showToast(text: string): void {
+    setToast({ text, id: Date.now() });
+  }
   const [actionError, setActionError] = useState<string | null>(null);
 
   const debouncedQuery = useDebouncedValue(filters.query, 300);
@@ -234,7 +246,7 @@ export function SearchPage() {
     await withMutation(async () => {
       await updateTransaction(target.id, target);
       setEditing(null);
-      setFeedback({ variant: "success", title: "Transaction updated" });
+      showToast("Transaction updated");
     }, "Update failed");
   }
 
@@ -244,11 +256,22 @@ export function SearchPage() {
     await withMutation(async () => {
       await deleteTransaction(target.id);
       setDeleting(null);
-      setFeedback({ variant: "success", title: "Transaction deleted" });
+      // The row slides out before the refetch closes the gap.
+      setLeavingId(target.id);
+      await new Promise((resolve) => window.setTimeout(resolve, ROW_EXIT_MS));
+      showToast("Transaction deleted");
     }, "Delete failed");
   }
 
-  async function onExport() {
+  // A row the user just created flashes once; scroll it into view if it's on this page.
+  useEffect(() => {
+    if (!flashId || !rows.some((row) => row.id === flashId)) return;
+    document.querySelector(`[data-row-id="${CSS.escape(flashId)}"]`)?.scrollIntoView({ block: "nearest" });
+    const timer = window.setTimeout(() => setFlashId(null), ROW_FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [flashId, rows]);
+
+  async function onExport(): Promise<boolean> {
     try {
       const blob = await exportTransactions({
         start_date: searchParams.start_date,
@@ -265,8 +288,10 @@ export function SearchPage() {
       link.download = `transactions_${searchParams.start_date}_${searchParams.end_date}.csv`;
       link.click();
       URL.revokeObjectURL(url);
+      return true;
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Export failed.");
+      return false;
     }
   }
 
@@ -274,7 +299,6 @@ export function SearchPage() {
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col gap-1.5 overflow-hidden">
-      {feedback ? <StatusAlert {...feedback} onDismiss={() => setFeedback(null)} /> : null}
       {actionError ? (
         <StatusAlert
           variant="error"
@@ -305,7 +329,7 @@ export function SearchPage() {
         paymentMethods={paymentMethods}
         banks={allBanks}
         table={table}
-        onExport={() => void onExport()}
+        onExport={onExport}
         canExport={total > 0}
         onAdd={() => setAddOpen(true)}
       />
@@ -316,9 +340,11 @@ export function SearchPage() {
         categories={categories}
         paymentMethods={paymentMethods}
         banks={activeBanks}
-        onSaved={() => {
+        onSaved={(created) => {
+          setAddOpen(false);
+          setFlashId(created.id);
           void invalidateTransactionSearch();
-          setFeedback({ variant: "success", title: "Transaction saved" });
+          showToast("Transaction saved");
         }}
       />
 
@@ -328,6 +354,13 @@ export function SearchPage() {
           isLoading={firstLoad}
           isRefreshing={isFetching && !firstLoad}
           skeletonRows={Math.min(pagination.pageSize, 10)}
+          rowClassName={(row) =>
+            row.id === leavingId
+              ? "-translate-x-2 opacity-0 duration-[180ms]"
+              : row.id === flashId
+                ? "flash"
+                : undefined
+          }
           // Fixed layout: Description (the only unsized column) fills the leftover width and
           // truncates. The min width (sized columns + ~16rem for Description) grows by one 11.5rem
           // timestamp column each time Created at / Updated at is shown, so Description never collapses.
@@ -389,6 +422,7 @@ export function SearchPage() {
         onConfirm={() => void onDeleteConfirm()}
         onCancel={() => setDeleting(null)}
       />
+      <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );
 }

@@ -1,10 +1,9 @@
-import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { ArrowUp, ArrowUpRight, Check, Copy, SquarePen, Square } from "lucide-react";
+import { FormEvent, KeyboardEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from "react";
+import { ArrowUp, ArrowUpRight, Check, ChevronDown, Copy, SquarePen, Square } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Link, useSearchParams } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 
-import { ErrorState } from "../components/feedback/ErrorState";
 import { exitChat, invokeChat, resumeChat } from "../api/chat";
 import { ParselMark } from "@/components/brand/ParselMark";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -18,11 +17,19 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { Spinner } from "@/components/ui/spinner";
+import { Button } from "@/components/ui/button";
+import { LatticeLoader } from "@/components/ui/lattice-loader";
 import { cn } from "@/lib/utils";
 
 const LEDGER_SEARCH_PATH = "/ledger/search";
 const COPIED_RESET_MS = 1500;
+const STOPWATCH_TICK_MS = 100;
+/** New chat fades the old thread out this long before the empty state. */
+const THREAD_LEAVE_MS = 150;
+/** Suggestion tiles on a fresh chat arrive this far apart. */
+const SUGGESTION_STAGGER_MS = 40;
+/** A cell that is only an amount, count or share: "(₹1,284.00)", "−₹420", "35%", "47". */
+const NUMERIC_CELL = /^[\s(−\-+]*₹?\s*[\d,]+(\.\d+)?\s*%?\)?\s*$/;
 
 type ChatMessage = { id: string; role: "user" | "assistant"; content: string };
 
@@ -73,7 +80,32 @@ function formatChatError(err: unknown): string {
 }
 
 const ACTION_BUTTON_CLASS =
-  "flex h-7 items-center gap-1.5 px-1.5 text-[11px] text-parsel-muted transition-[color,transform] duration-150 ease-out hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary active:scale-[0.97]";
+  "press flex h-7 items-center gap-1.5 px-1.5 text-[11px] text-parsel-muted hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary";
+
+/** Answer tables: a column whose body cells are all numbers is right-aligned, header included. */
+function AnswerTable(props: ComponentPropsWithoutRef<"table">) {
+  const ref = useRef<HTMLTableElement>(null);
+
+  useLayoutEffect(() => {
+    const table = ref.current;
+    if (!table) return;
+    const bodyRows = Array.from(table.tBodies).flatMap((body) => Array.from(body.rows));
+    if (bodyRows.length === 0) return;
+    const columns = Math.max(...bodyRows.map((row) => row.cells.length));
+    for (let column = 0; column < columns; column++) {
+      const numeric = bodyRows.every((row) => {
+        const text = row.cells[column]?.textContent?.trim() ?? "";
+        return text === "" || NUMERIC_CELL.test(text);
+      });
+      if (!numeric) continue;
+      for (const row of Array.from(table.rows)) row.cells[column]?.style.setProperty("text-align", "right");
+    }
+  });
+
+  return <table ref={ref} {...props} />;
+}
+
+const MARKDOWN_COMPONENTS = { table: AnswerTable };
 
 /** Assistant column: Parsel chip on the left, content beside it (answer, thinking, stopped). */
 function AssistantMessage({ children, className }: { children: ReactNode; className?: string }) {
@@ -109,7 +141,10 @@ function CopyButton({ text }: { text: string }) {
 
   return (
     <button type="button" className={ACTION_BUTTON_CLASS} onClick={() => void copy()}>
-      {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+      <span className="swap !size-3.5" data-on={copied} aria-hidden>
+        <Copy className="size-3.5" />
+        <Check className="size-3.5" />
+      </span>
       <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
     </button>
   );
@@ -131,13 +166,16 @@ function ChatMessageRow({ message, isLatest }: { message: ChatMessage; isLatest:
   }
 
   return (
-    <AssistantMessage className="chat-message-enter">
-      <div className="chat-markdown pt-0.5 text-sm text-parsel-text">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+    <AssistantMessage>
+      <div className="chat-markdown settle-in pt-0.5 text-sm text-parsel-text">
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
+          {message.content}
+        </ReactMarkdown>
       </div>
       <MessageFooter
         className={cn(
-          "-ml-1.5 gap-0 transition-opacity duration-150 ease-out focus-within:opacity-100 group-hover/message:opacity-100 [@media(hover:none)]:opacity-100",
+          // Copy and Verify fade in just after the answer settles.
+          "-ml-1.5 gap-0 transition-opacity duration-150 ease-out [animation:fade-in_200ms_ease_180ms_both] focus-within:opacity-100 group-hover/message:opacity-100 [@media(hover:none)]:opacity-100",
           isLatest ? "opacity-100" : "opacity-0",
         )}
       >
@@ -151,19 +189,28 @@ function ChatMessageRow({ message, isLatest }: { message: ChatMessage; isLatest:
   );
 }
 
+/** Lattice loader beside a live stopwatch, so a slow answer doesn't look stuck. */
 function ThinkingRow() {
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  useEffect(() => {
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => setElapsedMs(Date.now() - startedAt), STOPWATCH_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
   return (
     <AssistantMessage>
-      <Marker role="status" aria-live="polite" aria-atomic="true" className="min-h-6">
+      <Marker className="min-h-6 gap-2.5">
         <MarkerIcon>
-          <Spinner
-            className="size-4 text-parsel-primary"
-            aria-hidden
-            aria-label={undefined}
-            role="presentation"
-          />
+          <LatticeLoader className="text-parsel-primary" />
         </MarkerIcon>
-        <MarkerContent className="shimmer">Reading your ledger…</MarkerContent>
+        <MarkerContent role="status" className="font-medium text-parsel-text">
+          Reading your ledger
+        </MarkerContent>
+        <span className="text-xs tabular-nums text-parsel-muted" aria-hidden="true">
+          {(elapsedMs / 1000).toFixed(1)}s
+        </span>
       </Marker>
     </AssistantMessage>
   );
@@ -200,6 +247,11 @@ export function ChatPage() {
   const inFlightAnchorIdRef = useRef<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const sentUrlQuestionRef = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  // The error strip keeps its last text while it folds closed.
+  const lastErrorRef = useRef<string | null>(null);
+  if (error) lastErrorRef.current = error;
 
   function stopProcessing() {
     abortRef.current?.abort();
@@ -296,6 +348,15 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  function startNewChat(): void {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setLeaving(true);
+    window.setTimeout(() => {
+      setLeaving(false);
+      void reset();
+    }, reduced ? 0 : THREAD_LEAVE_MS);
+  }
+
   async function reset() {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -333,10 +394,10 @@ export function ChatPage() {
             <span className="text-[11px] text-parsel-muted">your ledger</span>
           </div>
           <button
-            className="-my-1.5 -mr-2 flex h-8 shrink-0 items-center gap-1.5 px-2 text-xs font-semibold text-parsel-secondary transition-[color,transform] duration-150 ease-out hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+            className="press -my-1.5 -mr-2 flex h-8 shrink-0 items-center gap-1.5 px-2 text-xs font-semibold text-parsel-secondary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-45 dark:text-parsel-muted"
             type="button"
-            onClick={() => void reset()}
-            disabled={processing || messages.length === 0}
+            onClick={startNewChat}
+            disabled={processing || leaving || messages.length === 0}
           >
             <SquarePen className="size-3.5" aria-hidden />
             New chat
@@ -346,13 +407,15 @@ export function ChatPage() {
         <MessageScrollerProvider autoScroll>
           <MessageScroller className="min-h-0 flex-1">
             <MessageScrollerViewport className="p-6 md:p-8">
-              <MessageScrollerContent className="flex-1 gap-6">
+              <MessageScrollerContent
+                className={cn("flex-1 gap-6 transition-opacity duration-150", leaving && "opacity-0")}
+              >
                 {messages.length === 0 && !processing && (
                   <div className="m-auto flex w-full max-w-xl flex-col gap-4 py-6">
-                    <span className="flex size-8 items-center justify-center bg-parsel-nav-active-bg text-parsel-nav-active-text">
+                    <span className="fade-up flex size-8 items-center justify-center bg-parsel-nav-active-bg text-parsel-nav-active-text [animation-duration:420ms]">
                       <ParselMark className="size-5" />
                     </span>
-                    <div className="space-y-1.5">
+                    <div className="fade-up space-y-1.5 [animation-duration:420ms]">
                       <h2 className="text-sm font-semibold leading-snug text-parsel-text">
                         Ask about your ₹ transaction history — read-only, no money moves.
                       </h2>
@@ -361,15 +424,19 @@ export function ChatPage() {
                       </p>
                     </div>
                     <div className="grid gap-1.5 md:grid-cols-2">
-                      {SUGGESTIONS.map((item) => (
+                      {SUGGESTIONS.map((item, index) => (
                         <button
                           key={item}
-                          className="rounded-none border border-parsel-border bg-parsel-surface px-3 py-2 text-left text-sm text-parsel-text transition-colors hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-50"
+                          className="ov-link press fade-up flex items-center justify-between gap-2 rounded-none border border-parsel-border bg-parsel-surface px-3 py-2.5 text-left text-[13px] text-parsel-text [--press:0.98] [animation-duration:420ms] hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-50"
+                          style={{ animationDelay: `${80 + index * SUGGESTION_STAGGER_MS}ms` } as CSSProperties}
                           onClick={() => void send(item)}
                           disabled={processing}
                           type="button"
                         >
                           {item}
+                          <span aria-hidden="true" className="ov-arrow text-xs text-parsel-primary">
+                            ↗
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -417,24 +484,51 @@ export function ChatPage() {
           }}
         >
           {showMidThreadSuggestions ? (
-            <details className="mb-1.5">
-              <summary className="cursor-pointer list-none text-[11px] font-semibold uppercase tracking-wide text-parsel-muted transition-colors hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary [&::-webkit-details-marker]:hidden">
+            <div className="mb-1.5">
+              <button
+                type="button"
+                aria-expanded={promptsOpen}
+                aria-controls="chat-prompts"
+                onClick={() => setPromptsOpen((open) => !open)}
+                className="inline-flex items-center gap-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-parsel-muted transition-colors hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary"
+              >
                 Try a prompt
-              </summary>
-              <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Suggested prompts">
-                {SUGGESTIONS.map((item) => (
-                  <button
-                    key={item}
-                    className="rounded-none border border-parsel-border bg-parsel-surface px-2.5 py-1 text-[11px] leading-snug text-parsel-muted transition-colors hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-50"
-                    onClick={() => void send(item)}
-                    type="button"
-                  >
-                    {item}
-                  </button>
-                ))}
+                <ChevronDown className="chev size-3" aria-hidden />
+              </button>
+              <div id="chat-prompts" className="collapse" data-open={promptsOpen} aria-hidden={!promptsOpen}>
+                <div>
+                  <div className="flex flex-wrap gap-1.5 pb-0.5 pt-1.5" role="group" aria-label="Suggested prompts">
+                    {SUGGESTIONS.map((item) => (
+                      <button
+                        key={item}
+                        tabIndex={promptsOpen ? undefined : -1}
+                        className="press rounded-none border border-parsel-border bg-parsel-surface px-2.5 py-1 text-[11px] leading-snug text-parsel-muted hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-50"
+                        onClick={() => void send(item)}
+                        type="button"
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </details>
+            </div>
           ) : null}
+          <div className="collapse" data-open={Boolean(error)} aria-hidden={!error}>
+            <div>
+              <div
+                role="alert"
+                className="mb-2 flex items-center justify-between gap-3 bg-parsel-danger-bg px-3 py-2 text-[12.5px] text-parsel-danger-text"
+              >
+                <span className="whitespace-pre-line">{lastErrorRef.current}</span>
+                {failedMessage ? (
+                  <Button size="sm" variant="outline" type="button" tabIndex={error ? undefined : -1} onClick={retryFailedSend}>
+                    Retry
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </div>
           <div className="flex items-end gap-2 rounded-none border border-parsel-border bg-parsel-soft px-3 py-1.5 focus-within:border-parsel-primary focus-within:ring-1 focus-within:ring-parsel-primary">
             {/* shortcut: field-sizing auto-grows in Chromium only; elsewhere the box stays one row and scrolls. Add JS resize if Safari/Firefox users complain. */}
             <textarea
@@ -450,31 +544,25 @@ export function ChatPage() {
               placeholder="Ask about your transactions…"
               aria-label="Ask about your transactions"
             />
-            {processing ? (
-              <button
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none border border-parsel-border bg-parsel-surface text-parsel-secondary transition-colors hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary"
-                type="button"
-                onClick={stopProcessing}
-                aria-label="Stop"
-              >
-                <Square className="size-3.5 fill-current" strokeWidth={0} />
-              </button>
-            ) : (
-              <button
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none bg-parsel-primary text-sm text-primary-foreground transition-[opacity,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-50"
-                type="submit"
-                disabled={!draft.trim()}
-                aria-label="Send message"
-              >
+            {/* One button: Send and Stop swap icons in place with a blur crossfade. */}
+            <button
+              className={cn(
+                "press flex h-9 w-9 shrink-0 items-center justify-center rounded-none border [--press:0.94] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-40",
+                processing
+                  ? "border-parsel-border bg-parsel-surface text-parsel-secondary hover:border-parsel-primary hover:text-parsel-primary dark:text-parsel-text"
+                  : "border-transparent bg-parsel-primary text-primary-foreground",
+              )}
+              type={processing ? "button" : "submit"}
+              onClick={processing ? stopProcessing : undefined}
+              disabled={!processing && !draft.trim()}
+              aria-label={processing ? "Stop" : "Send message"}
+            >
+              <span className="swap" data-on={processing} aria-hidden>
                 <ArrowUp className="size-4" strokeWidth={2.5} />
-              </button>
-            )}
+                <Square className="size-3.5 fill-current" strokeWidth={0} />
+              </span>
+            </button>
           </div>
-          {error ? (
-            <div className="mt-2">
-              <ErrorState message={error} onRetry={failedMessage ? retryFailedSend : undefined} />
-            </div>
-          ) : null}
           <p className="mt-2 text-center text-[11px] text-parsel-muted">
             {processing ? "Esc to stop" : "Answers can be wrong."}
           </p>

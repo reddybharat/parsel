@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
+import { LoadingState } from "@/components/feedback/LoadingState";
 import { CategoryLimits, MAX_MONTHLY_BUDGET } from "@/components/settings/CategoryLimits";
 import { SetupLayout } from "@/components/setup/SetupLayout";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,11 @@ function suggestLimits(categories: Category[], income: number): Record<string, n
   return out;
 }
 
+function suggestionsFor(categories: Category[], income: string): Record<string, number> | undefined {
+  const value = Number(income);
+  return income.trim() && Number.isFinite(value) && value > 0 ? suggestLimits(categories, value) : undefined;
+}
+
 export function SetupBudgetsPage(): JSX.Element {
   const navigate = useNavigate();
   const { data: trackerConfig, isPending, isError, error } = useQuery(trackerConfigQueryOptions());
@@ -30,12 +36,14 @@ export function SetupBudgetsPage(): JSX.Element {
   const [income, setIncome] = useState("");
   const [saveBarEl, setSaveBarEl] = useState<HTMLDivElement | null>(null);
   // Suggestions refill the editor only when the income is committed (blur or Enter), not per keystroke.
-  const [appliedIncome, setAppliedIncome] = useState("");
-  const incomeValue = Number(appliedIncome);
-  const suggestions =
-    appliedIncome.trim() && Number.isFinite(incomeValue) && incomeValue > 0
-      ? suggestLimits(categories, incomeValue)
-      : undefined;
+  // `previous` is the income before it, so the refilled amounts can count from their old values.
+  const [applied, setApplied] = useState({ income: "", previous: "" });
+  const suggestions = suggestionsFor(categories, applied.income);
+  const previousSuggestions = suggestionsFor(categories, applied.previous);
+
+  function applyIncome(): void {
+    setApplied((current) => (current.income === income ? current : { income, previous: current.income }));
+  }
 
   function finish(): void {
     navigate(FINISH_PATH, { replace: true });
@@ -67,9 +75,9 @@ export function SetupBudgetsPage(): JSX.Element {
             inputMode="numeric"
             value={income}
             onChange={(e) => setIncome(e.target.value)}
-            onBlur={() => setAppliedIncome(income)}
+            onBlur={applyIncome}
             onKeyDown={(e) => {
-              if (e.key === "Enter") setAppliedIncome(income);
+              if (e.key === "Enter") applyIncome();
             }}
             aria-describedby="setup-income-hint"
             className="max-sm:h-11"
@@ -87,12 +95,13 @@ export function SetupBudgetsPage(): JSX.Element {
             {error instanceof Error ? error.message : "Could not load categories."}
           </p>
         ) : isPending ? (
-          <p className="py-3 text-sm text-parsel-muted">Loading categories…</p>
+          <LoadingState label="Loading categories…" className="my-1.5" />
         ) : (
           <CategoryLimits
-            key={appliedIncome}
+            key={applied.income}
             categories={categories}
             initialLimits={suggestions}
+            countFrom={suggestions ? previousSuggestions ?? {} : undefined}
             submitLabel="Save budgets & finish"
             onSaved={finish}
             saveBarTarget={saveBarEl}

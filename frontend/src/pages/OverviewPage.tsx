@@ -17,6 +17,7 @@ import { RecentActivityList } from "@/components/dashboard/RecentActivityList";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { Button } from "@/components/ui/button";
+import { CountUp } from "@/components/ui/count-up";
 import { ledgerHref, monthRange } from "@/components/transactions/LedgerDateRange";
 import {
   currentMonthValue,
@@ -46,7 +47,9 @@ const IMPORT_PATH = "/ledger/add";
 const CHAT_PATH = "/chat";
 /** Onboarding lands here with `?welcome=1`; dismissing drops it so a reload doesn't repeat it. */
 const WELCOME_PARAM = "welcome";
-const STRIP_LINK = "font-semibold text-parsel-primary hover:underline";
+const STRIP_LINK = "tlink font-semibold text-parsel-primary";
+/** KPI numbers count up one after another, this far apart. */
+const KPI_STAGGER_MS = 40;
 
 type TrendPoint = DashboardOverview["trend"]["points"][number];
 
@@ -95,21 +98,37 @@ function shiftMonth(month: string, delta: number): string {
   return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`;
 }
 
+/** Both charts stay mounted and crossfade (220ms, 3px blur) when Daily | Monthly changes. Hidden one leaves the tab order. */
+function chartLayer(visible: boolean): string {
+  return `absolute inset-0 transition-[opacity,filter,visibility] duration-[220ms] motion-reduce:filter-none ${
+    visible ? "visible opacity-100" : "invisible opacity-0 blur-[3px] pointer-events-none"
+  }`;
+}
+
 function daysInMonth(month: string): number {
   const [year, monthNumber] = month.split("-").map(Number);
   return new Date(year, monthNumber, 0).getDate();
 }
 
+function formatSignedInr(amount: number): string {
+  return `${amount < 0 ? "−" : ""}${formatInrAmount(amount)}`;
+}
+
 function KpiTile({
   label,
-  value,
+  amount,
+  index,
+  format = formatInrAmount,
   valueClassName = "text-parsel-neutral",
   sub,
   hint,
   to,
 }: {
   label: string;
-  value: string;
+  amount: number;
+  /** Position in the row: staggers the first-load count-up. */
+  index: number;
+  format?: (amount: number) => string;
   valueClassName?: string;
   sub?: string;
   hint: string;
@@ -126,14 +145,14 @@ function KpiTile({
         ) : null}
       </span>
       <span className={`mt-0.5 block truncate tabular-nums text-lg font-semibold ${valueClassName}`}>
-        {value}
+        <CountUp value={amount} format={format} delay={index * KPI_STAGGER_MS} />
       </span>
       <span className="block h-4 truncate text-[11px] text-parsel-muted">{sub}</span>
     </>
   );
-  const className = "block min-w-0 border border-parsel-border bg-parsel-surface px-3 py-2";
+  const className = "relative block min-w-0 border border-parsel-border bg-parsel-surface px-3 py-2";
   return to ? (
-    <Link to={to} title={hint} className={`ov-link ${className}`}>
+    <Link to={to} title={hint} className={`ov-link spot ${className}`}>
       {body}
     </Link>
   ) : (
@@ -238,7 +257,8 @@ export function OverviewPage() {
       <div className="ov-kpis grid grid-cols-2 gap-1.5 lg:grid-cols-5 [&>:last-child]:col-span-2 lg:[&>:last-child]:col-span-1">
         <KpiTile
           label="Inflow"
-          value={formatInrAmount(inflow)}
+          amount={inflow}
+          index={0}
           valueClassName="text-parsel-inflow"
           sub="Not counting your own transfers"
           hint="Money that came into your accounts this month, like salary or refunds. Moving money between your own accounts is not counted."
@@ -246,7 +266,8 @@ export function OverviewPage() {
         />
         <KpiTile
           label="Spending"
-          value={formatInrAmount(spend)}
+          amount={spend}
+          index={1}
           sub={
             `Avg ${formatInrAmount(spend / daysElapsed)}/day` +
             (spendDelta === null
@@ -258,14 +279,17 @@ export function OverviewPage() {
         />
         <KpiTile
           label="Invested"
-          value={formatInrAmount(invested)}
+          amount={invested}
+          index={2}
           sub={inflow <= 0 ? "No inflow this month" : `${((invested / inflow) * 100).toFixed(0)}% of inflow`}
           hint="Money you put into investments this month."
           to={ledgerHref({ ...monthLink, category: INVESTMENTS_CATEGORY })}
         />
         <KpiTile
           label="Left over this month"
-          value={`${leftOver < 0 ? "−" : ""}${formatInrAmount(leftOver)}`}
+          amount={leftOver}
+          index={3}
+          format={formatSignedInr}
           valueClassName={leftOver < 0 && inflow > 0 ? "text-parsel-outflow" : "text-parsel-neutral"}
           sub={
             inflow <= 0
@@ -278,7 +302,8 @@ export function OverviewPage() {
         />
         <KpiTile
           label="Projected spend"
-          value={formatInrAmount(projectedSpend ?? spend)}
+          amount={projectedSpend ?? spend}
+          index={4}
           sub={daysElapsed < monthDays ? "By month end, at current pace" : "Month complete"}
           hint="Estimate of what you'll spend by month end if you keep spending at this month's daily pace. Big one-off payments like rent can skew it."
         />
@@ -316,13 +341,13 @@ export function OverviewPage() {
           <p className={SECTION_LABEL}>Net balance</p>
           {data ? (
             <p className="mt-1 tabular-nums text-xl font-semibold text-parsel-neutral">
-              {formatInrSigned(data.summary.portfolio_net)}
+              <CountUp value={data.summary.portfolio_net} format={formatInrSigned} />
             </p>
           ) : null}
           {data && data.summary.missing_opening_banks.length > 0 ? (
             <p className="mt-1 text-[11px] leading-snug text-parsel-muted">
               Not counted: {data.summary.missing_opening_banks.join(", ")} (opens later).{" "}
-              <Link to="/settings#banks" className="font-semibold text-parsel-primary hover:underline">
+              <Link to="/settings#banks" className="tlink font-semibold text-parsel-primary">
                 Edit
               </Link>
             </p>
@@ -352,10 +377,10 @@ export function OverviewPage() {
             selectedCategory={chartCategory}
             onSelectedCategoryChange={setChartCategory}
           />
-          <div className="min-h-40 flex-1 lg:min-h-0">
+          <div className="relative min-h-40 flex-1 lg:min-h-0">
           {data ? (
             <Suspense fallback={<ChartSkeleton />}>
-              {chart === "monthly" ? (
+              <div className={chartLayer(chart === "monthly")} aria-hidden={chart !== "monthly"}>
                 <MonthlySpendAreaChart
                   compact
                   points={trendPoints}
@@ -374,7 +399,8 @@ export function OverviewPage() {
                     );
                   }}
                 />
-              ) : (
+              </div>
+              <div className={chartLayer(chart === "daily")} aria-hidden={chart !== "daily"}>
                 <DailySpendAreaChart
                   compact
                   series={data.daily_spend.series}
@@ -392,7 +418,7 @@ export function OverviewPage() {
                     );
                   }}
                 />
-              )}
+              </div>
             </Suspense>
           ) : null}
           </div>
@@ -420,7 +446,7 @@ export function OverviewPage() {
         <article className={`${TILE} min-h-[12rem]`}>
           <div className="mb-1 flex shrink-0 items-center justify-between border-b border-parsel-border pb-2">
             <p className={SECTION_LABEL}>Recent Activity</p>
-            <Link to="/ledger/search" className="text-xs font-semibold text-parsel-primary hover:underline">
+            <Link to="/ledger/search" className="tlink text-xs font-semibold text-parsel-primary">
               View All
             </Link>
           </div>

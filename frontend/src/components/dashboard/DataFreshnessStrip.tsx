@@ -49,12 +49,12 @@ export function DataFreshnessStrip({ freshness }: { freshness: BankFreshness[] }
                 {days === null ? "no data yet ·" : addedLabel(days)}
               </span>
               {noData ? (
-                <Link to={IMPORT_PATH} className="font-semibold text-parsel-primary hover:underline">
+                <Link to={IMPORT_PATH} className="tlink font-semibold text-parsel-primary">
                   Import →
                 </Link>
               ) : null}
               {stale ? (
-                <Link to={IMPORT_PATH} className="font-semibold text-parsel-outflow hover:underline">
+                <Link to={IMPORT_PATH} className="tlink font-semibold text-parsel-outflow">
                   stale, import now
                 </Link>
               ) : null}

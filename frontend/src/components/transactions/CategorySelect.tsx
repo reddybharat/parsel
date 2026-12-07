@@ -148,7 +148,7 @@ export function CategorySelect({
             <Button type="button" variant="ghost" disabled={saving} onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" disabled={saving} onClick={() => void handleCreate()}>
+            <Button type="button" busy={saving} onClick={() => void handleCreate()}>
               {saving ? "Creating…" : "Create"}
             </Button>
           </DialogFooter>

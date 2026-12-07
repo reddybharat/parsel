@@ -100,7 +100,15 @@ export function OverviewPortfolioControls({
 
   return (
     <div className={cn("grid shrink-0 grid-cols-2 gap-1.5 lg:flex", className)}>
-      <div role="group" aria-label="Spend chart" className="flex h-8 w-full border border-parsel-border lg:ml-auto lg:h-7 lg:w-[8.5rem] lg:shrink-0">
+      <div role="group" aria-label="Spend chart" className="relative flex h-8 w-full border border-parsel-border lg:ml-auto lg:h-7 lg:w-[8.5rem] lg:shrink-0">
+        {/* BoardUI segmented control: one thumb slides under the chosen option. Both options are equal width. */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute inset-y-0 left-0 w-1/2 bg-parsel-soft transition-transform duration-[220ms] ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none",
+            chart === "monthly" && "translate-x-full",
+          )}
+        />
         {CHART_OPTIONS.map((option) => (
           <button
             key={option.value}
@@ -108,10 +116,8 @@ export function OverviewPortfolioControls({
             aria-pressed={chart === option.value}
             onClick={() => onChartChange(option.value)}
             className={cn(
-              "flex-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              chart === option.value
-                ? "bg-parsel-soft text-parsel-neutral"
-                : "text-parsel-muted hover:text-parsel-neutral",
+              "relative flex-1 text-xs font-medium transition-colors duration-[180ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              chart === option.value ? "text-parsel-neutral" : "text-parsel-muted hover:text-parsel-neutral",
             )}
           >
             {option.label}
@@ -135,7 +141,7 @@ export function OverviewPortfolioControls({
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Banks: ${allSelected ? "all" : selectedBanks.join(", ")}`}
-            className={`flex ${CONTROL} lg:w-44 items-center gap-1.5 border border-parsel-border bg-parsel-surface px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+            className={`press flex ${CONTROL} lg:w-44 items-center gap-1.5 border border-parsel-border bg-parsel-surface px-2 text-xs hover:border-parsel-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
           >
             <AvatarGroup className="shrink-0">
               {selectedBanks.slice(0, TRIGGER_AVATAR_LIMIT).map((bank) => (
@@ -143,7 +149,7 @@ export function OverviewPortfolioControls({
               ))}
             </AvatarGroup>
             <span className="min-w-0 flex-1 truncate text-left">{bankLabel}</span>
-            <ChevronDown className="size-4 shrink-0 opacity-50" aria-hidden="true" />
+            <ChevronDown className="chev size-4 shrink-0 opacity-50" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"

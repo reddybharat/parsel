@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Pencil, Plus } from "lucide-react";
 
 import { updateBank } from "@/api/tracker";
+import { LoadingState } from "@/components/feedback/LoadingState";
 import { StatusAlert } from "@/components/feedback/StatusAlert";
 import { AddBankDrawer } from "@/components/settings/AddBankDrawer";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { OPENING_BALANCE_REQUIRED, banksQueryOptions, setProfileBanks } from "@/lib/banksQuery";
 import { formatMonthValueLabel, invalidateDashboardOverview } from "@/lib/dashboardQuery";
 import { formatInrAmount } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { ProfileBank } from "@/lib/types";
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -32,6 +34,7 @@ export function BanksManager() {
   const [busyBank, setBusyBank] = useState<string | null>(null);
 
   const [addOpen, setAddOpen] = useState(false);
+  const [justAdded, setJustAdded] = useState<string | null>(null);
   const [editing, setEditing] = useState<ProfileBank | null>(null);
 
   async function toggleActive(bank: ProfileBank, nextActive: boolean) {
@@ -73,7 +76,7 @@ export function BanksManager() {
       ) : null}
 
       {isPending ? (
-        <p className="text-sm text-parsel-muted">Loading banks…</p>
+        <LoadingState label="Loading banks…" />
       ) : banks.length === 0 ? (
         <p className="text-sm text-parsel-muted">
           No banks yet. Add one to start tracking balances.
@@ -81,8 +84,10 @@ export function BanksManager() {
       ) : (
         <ul className="divide-y divide-parsel-border border-y border-parsel-border">
           {banks.map((bank) => (
-            <li key={bank.bank} className="flex items-center justify-between gap-3 py-2.5">
-              <div className="min-w-0">
+            // A turned-off bank dims; a just-added one opens in place and flashes once.
+            <li key={bank.bank} className={cn(bank.bank === justAdded && "open-in flash")}>
+              <div className="flex items-center justify-between gap-3 py-2.5">
+              <div className={cn("min-w-0 transition-opacity duration-200", !bank.is_active && "opacity-45")}>
                 <p className="truncate text-sm font-medium text-parsel-neutral">{bank.bank}</p>
                 <p className="text-xs text-parsel-muted">
                   {formatInrAmount(bank.opening_balance)} as of{" "}
@@ -112,12 +117,13 @@ export function BanksManager() {
                   <Pencil className="size-3.5" />
                 </Button>
               </div>
+              </div>
             </li>
           ))}
         </ul>
       )}
 
-      <AddBankDrawer open={addOpen} onOpenChange={setAddOpen} />
+      <AddBankDrawer open={addOpen} onOpenChange={setAddOpen} onAdded={(created) => setJustAdded(created.bank)} />
 
       <EditBankDrawer bank={editing} onClose={() => setEditing(null)} />
     </>
@@ -228,7 +234,7 @@ export function EditBankDrawer({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={editBusy}>
+            <Button type="submit" busy={editBusy}>
               {editBusy ? "Saving…" : "Save"}
             </Button>
           </DrawerFooter>

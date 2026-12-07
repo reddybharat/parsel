@@ -1,5 +1,5 @@
 import type { Column } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -34,14 +34,16 @@ export function DataTableColumnHeader<TData, TValue>({
       )}
     >
       {title}
+      {/* One arrow that turns to show direction; the order itself changes instantly. */}
       <span aria-hidden className="flex size-3 items-center justify-center">
-        {sorted === "asc" ? (
-          <ArrowUp className="size-3" strokeWidth={2.5} />
-        ) : sorted === "desc" ? (
-          <ArrowDown className="size-3" strokeWidth={2.5} />
-        ) : (
-          <ArrowDown className="size-3 opacity-0 transition-opacity group-hover/sort:opacity-40" strokeWidth={2.5} />
-        )}
+        <ArrowDown
+          className={cn(
+            "size-3 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+            sorted === "asc" && "rotate-180",
+            !sorted && "opacity-0 group-hover/sort:opacity-40",
+          )}
+          strokeWidth={2.5}
+        />
       </span>
     </button>
   );

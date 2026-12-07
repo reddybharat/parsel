@@ -12,7 +12,13 @@ import type { Category } from "@/lib/types";
 const MAX_CUSTOM_CATEGORIES = 10;
 const CATEGORY_NAME_MAX_LENGTH = 40;
 
-export function AddCategoryForm({ categories }: { categories: Category[] }): JSX.Element {
+export function AddCategoryForm({
+  categories,
+  onAdded,
+}: {
+  categories: Category[];
+  onAdded?: (created: Category) => void;
+}): JSX.Element {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,6 +42,7 @@ export function AddCategoryForm({ categories }: { categories: Category[] }): JSX
         created,
       ]);
       setDraft("");
+      onAdded?.(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add category.");
     } finally {
@@ -67,8 +74,8 @@ export function AddCategoryForm({ categories }: { categories: Category[] }): JSX
           aria-describedby={error ? "new-category-error" : undefined}
           className="min-w-0 flex-1 max-sm:h-11"
         />
-        <Button type="submit" variant="outline" className="h-10 shrink-0 max-sm:h-11" disabled={busy || full}>
-          <Plus aria-hidden />
+        <Button type="submit" variant="outline" className="h-10 shrink-0 max-sm:h-11" disabled={full} busy={busy}>
+          {busy ? null : <Plus aria-hidden />}
           {busy ? "Adding…" : "Add"}
         </Button>
       </div>

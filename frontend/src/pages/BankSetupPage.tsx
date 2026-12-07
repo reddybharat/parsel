@@ -41,6 +41,7 @@ export function BankSetupPage() {
   const [error, setError] = useState<BankFormError | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<ProfileBank | null>(null);
+  const [justAdded, setJustAdded] = useState<string | null>(null);
 
   // Keep the bank select pointed at a still-available option.
   const selectedBank =
@@ -75,6 +76,7 @@ export function BankSetupPage() {
         opening_month: form.opening_month,
       });
       setProfileBanks([...banks, created]);
+      setJustAdded(created.bank);
       setForm({ bank: "", other_name: "", opening_balance: "", opening_month: currentMonthValue() });
       return true;
     } catch (err) {
@@ -132,7 +134,7 @@ export function BankSetupPage() {
                 <button
                   key={name}
                   type="button"
-                  className="border border-parsel-border px-3 py-1 text-xs text-parsel-neutral hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
+                  className="press border border-parsel-border px-3 py-1 text-xs text-parsel-neutral [--press:0.96] hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
                   onClick={() =>
                     setForm((prev) =>
                       catalog.includes(name)
@@ -151,7 +153,9 @@ export function BankSetupPage() {
       {banks.length > 0 && (
         <ul className="mt-6 divide-y divide-parsel-border border border-parsel-border bg-parsel-surface">
           {banks.map((bank) => (
-            <li key={bank.bank} className="flex items-center justify-between gap-3 px-3.5 py-3">
+            // A just-added bank opens in place and flashes once.
+            <li key={bank.bank} className={cn(bank.bank === justAdded && "open-in")}>
+              <div className={cn("flex items-center justify-between gap-3 px-3.5 py-3", bank.bank === justAdded && "flash")}>
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-parsel-neutral">{bank.bank}</p>
                 <p className="text-xs text-parsel-muted">
@@ -170,6 +174,7 @@ export function BankSetupPage() {
                 <Pencil className="size-3.5" aria-hidden />
                 Edit
               </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -248,8 +253,8 @@ export function BankSetupPage() {
             {error.message}
           </p>
         ) : null}
-        <Button type="submit" variant={hasBank ? "outline" : "default"} className="w-full max-sm:h-11" disabled={busy}>
-          <Plus className="size-4" aria-hidden />
+        <Button type="submit" variant={hasBank ? "outline" : "default"} className="w-full max-sm:h-11" busy={busy}>
+          {busy ? null : <Plus className="size-4" aria-hidden />}
           {busy ? "Adding…" : "Add bank"}
         </Button>
       </form>

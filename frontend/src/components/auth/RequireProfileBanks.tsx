@@ -1,6 +1,7 @@
 import { Navigate, Outlet } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
+import { LatticeLoader } from "@/components/ui/lattice-loader";
 import { banksQueryOptions } from "@/lib/banksQuery";
 
 /**
@@ -12,8 +13,9 @@ export function RequireProfileBanks() {
 
   if (isPending) {
     return (
-      <div className="flex h-screen w-full items-center justify-center text-sm text-parsel-muted">
-        Loading…
+      <div role="status" className="flex h-screen w-full items-center justify-center text-parsel-primary">
+        <LatticeLoader />
+        <span className="sr-only">Loading…</span>
       </div>
     );
   }

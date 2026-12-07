@@ -174,32 +174,6 @@ body,
   font-weight: 600;
 }
 
-/* New assistant answers settle in; user messages appear instantly (keyboard-sent). */
-.chat-message-enter {
-  transition:
-    opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-@starting-style {
-  .chat-message-enter {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-message-enter {
-    transition: opacity 180ms ease;
-  }
-
-  @starting-style {
-    .chat-message-enter {
-      transform: none;
-    }
-  }
-}
-
 .chat-markdown li {
   margin: 0.25em 0;
 }
@@ -265,6 +239,21 @@ body,
   font-weight: 600;
 }
 
+.chat-markdown td,
+.chat-markdown th {
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-markdown tbody tr {
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chat-markdown tbody tr:hover {
+    background: color-mix(in srgb, var(--parsel-soft) 60%, transparent);
+  }
+}
+
 .chat-markdown blockquote {
   margin: 0.5em 0;
   border-left: 3px solid var(--parsel-border);
@@ -298,81 +287,193 @@ body,
   }
 }
 
-@keyframes tw-shimmer {
-  0% {
-    background-position: 100% center;
+/* ---------- Landing ---------- */
+:root {
+  --parsel-dot: rgb(10 10 10 / 0.16);
+  --parsel-dot-hot: #00a3c4;
+}
+
+.dark {
+  --parsel-dot: rgb(245 245 245 / 0.14);
+  --parsel-dot-hot: #35d0ef;
+}
+
+/* React Bits ShinyText: one sweep on load, again on hover. Rests as solid cyan. */
+.shiny {
+  background: linear-gradient(
+    110deg,
+    var(--parsel-primary) 42%,
+    color-mix(in srgb, var(--parsel-primary) 35%, white) 50%,
+    var(--parsel-primary) 58%
+  );
+  background-size: 250% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shine 1.4s var(--ease-in-out) 0.9s 1 both;
+}
+
+/* Re-mounted on hover to sweep again, without the load delay. */
+.shiny[data-again="true"] {
+  animation-delay: 0s;
+}
+
+@keyframes shine {
+  from {
+    background-position: 100% 0;
   }
-  100% {
-    background-position: 0% center;
+  to {
+    background-position: 0 0;
   }
 }
 
-@layer utilities {
-  .shimmer {
-    --shimmer-duration: 2s;
-    --shimmer-spread: calc(3ch + 40px);
-    --shimmer-base: var(--parsel-muted);
-    background-image: linear-gradient(
-      90deg,
-      var(--shimmer-base) 0%,
-      color-mix(in oklch, var(--shimmer-base) 35%, var(--parsel-text)) 50%,
-      var(--shimmer-base) 100%
-    );
-    background-size: var(--shimmer-spread) 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    color: transparent;
-    animation: tw-shimmer var(--shimmer-duration) linear infinite;
-  }
+/* React Bits BlurText: words resolve out of blur, 60ms apart. */
+.blur-word {
+  display: inline-block;
+  animation: blur-in 720ms var(--ease-out) both;
+  animation-delay: calc(120ms + var(--i) * 60ms);
+}
 
-  @media (prefers-reduced-motion: reduce) {
-    .shimmer {
-      animation: none;
-      background-image: none;
-      -webkit-text-fill-color: currentColor;
-      color: var(--shimmer-base, currentColor);
-      -webkit-background-clip: border-box;
-      background-clip: border-box;
-    }
+@keyframes blur-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(12px);
   }
+}
+
+.landing-enter {
+  animation: landing-rise 600ms var(--ease-out) both;
+  animation-delay: calc(480ms + var(--d, 0) * 70ms);
 }
 
 @keyframes landing-rise {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(10px);
   }
-  to {
+}
+
+/* React Bits StarBorder: a light makes one lap of the edge on load, and laps while hovered. */
+@property --star-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.star {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+}
+
+.star > * {
+  position: relative;
+  z-index: 1;
+}
+
+.star::before,
+.star::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.star::before {
+  inset: -4px;
+  opacity: 0;
+  background: conic-gradient(
+    from var(--star-angle),
+    transparent 0 74%,
+    var(--parsel-dot-hot) 86%,
+    #fff 88%,
+    var(--parsel-dot-hot) 90%,
+    transparent 94%
+  );
+  animation: star-lap 2.6s linear 1.5s 1;
+}
+
+.star::after {
+  inset: -2px;
+  background: var(--parsel-canvas);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .star:hover::before {
+    animation: star-lap-hover 2.6s linear infinite;
+  }
+}
+
+@keyframes star-lap {
+  0% {
+    --star-angle: 0deg;
+    opacity: 0;
+  }
+  12%,
+  88% {
     opacity: 1;
-    transform: translateY(0);
+  }
+  100% {
+    --star-angle: 360deg;
+    opacity: 0;
   }
 }
 
-.landing-hero {
-  animation: landing-rise 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+@keyframes star-lap-hover {
+  0% {
+    --star-angle: 0deg;
+    opacity: 1;
+  }
+  100% {
+    --star-angle: 360deg;
+    opacity: 1;
+  }
 }
 
-.landing-band {
-  animation: landing-rise 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+/* Chat demo: messages rise in one at a time; three dots stand in for typing. */
+.demo-msg {
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 260ms var(--ease-out),
+    transform 260ms var(--ease-out);
 }
 
-.landing-band:nth-of-type(2) {
-  animation-delay: 40ms;
+.demo-msg[data-on="true"] {
+  opacity: 1;
+  transform: none;
 }
 
-.landing-band:nth-of-type(3) {
-  animation-delay: 80ms;
+.typing-dot {
+  animation: typing-dot 900ms ease-in-out infinite;
 }
 
-.landing-band:nth-of-type(4) {
-  animation-delay: 120ms;
+@keyframes typing-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-hero,
-  .landing-band {
+  .shiny,
+  .star::before,
+  .star:hover::before {
     animation: none;
+  }
+
+  .blur-word,
+  .landing-enter {
+    animation: fade-in 200ms ease both;
+  }
+
+  .demo-msg {
+    transform: none;
   }
 }
 
@@ -503,5 +604,570 @@ body,
     .ov-lt105 {
       display: inline;
     }
+  }
+}
+
+/* ======================================================================
+   Motion layer. Reduced motion: things rest,
+   opacity and colour still ease (see the block at the end).
+   ====================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --parsel-spot: rgb(0 114 138 / 0.07);
+}
+
+.dark {
+  --parsel-spot: rgb(53 208 239 / 0.08);
+}
+
+/* The one loader: React Bits LatticeLoader, orbit pattern, 3×3 square cells. */
+.lattice {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 5px);
+  gap: 2px;
+  flex: none;
+}
+
+.lattice > i {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  opacity: 0.15;
+  animation: lattice-on 864ms var(--ease-in-out) infinite;
+}
+
+.lattice > i.hole {
+  animation: none;
+  opacity: 0.07;
+}
+
+@keyframes lattice-on {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  18%,
+  42% {
+    opacity: 1;
+  }
+  62% {
+    opacity: 0.15;
+  }
+}
+
+@keyframes lattice-rm {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+/* React Bits SpotlightCard: --mx/--my are set by the pointer listener in main.tsx. */
+.spot {
+  isolation: isolate;
+}
+
+.spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), var(--parsel-spot), transparent 70%);
+  transition: opacity 200ms ease;
+}
+
+.ov-arrow {
+  transform: translate(-3px, 3px);
+  transition:
+    opacity 150ms ease,
+    transform 200ms var(--ease-out);
+}
+
+/* Text links: the underline grows from the left. */
+.tlink {
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+  transition: background-size 200ms var(--ease-out);
+}
+
+/* An "→" inside a button or link nudges on hover. */
+.arrow {
+  display: inline-block;
+  transition: transform 180ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spot:hover::before {
+    opacity: 1;
+  }
+
+  .ov-link:hover .ov-arrow {
+    transform: none;
+  }
+
+  .tlink:hover {
+    background-size: 100% 1px;
+  }
+
+  :hover > .arrow {
+    transform: translateX(3px);
+  }
+}
+
+/* Press feedback: a quick dip on a strong ease-out. Set --press for a softer one (tiles 0.99, nav 0.98). */
+.press {
+  transition:
+    color 150ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    opacity 150ms ease,
+    transform 140ms var(--ease-out);
+}
+
+.press:active {
+  transform: scale(var(--press, 0.97));
+}
+
+/* Switch: spring thumb that stretches while pressed. */
+.switch-thumb {
+  transition:
+    transform 320ms var(--ease-spring),
+    width 160ms var(--ease-out);
+}
+
+/* Checkbox: the tick draws in. */
+.tick-draw {
+  stroke-dasharray: 20;
+  animation: tick-draw 180ms var(--ease-out) 40ms both;
+}
+
+@keyframes tick-draw {
+  from {
+    stroke-dashoffset: 20;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Menus, selects and popovers grow from their trigger and leave faster. */
+.pop-motion[data-state="open"] {
+  animation: pop-in 180ms var(--ease-out);
+}
+
+.pop-motion[data-state="closed"] {
+  animation: pop-out 120ms ease forwards;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+
+/* Dialog: enters from 0.97 and 6px below in 240ms, leaves in 140ms. Stays centred. */
+.scrim-motion[data-state="open"] {
+  animation: fade-in 220ms var(--ease-out);
+}
+
+.scrim-motion[data-state="closed"] {
+  animation: fade-out 140ms ease forwards;
+}
+
+.dialog-motion[data-state="open"] {
+  animation: dialog-in 240ms var(--ease-out);
+}
+
+.dialog-motion[data-state="closed"] {
+  animation: dialog-out 140ms var(--ease-out) forwards;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateY(6px) scale(0.97);
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateY(6px) scale(0.97);
+  }
+}
+
+/* Drawer from the right on an iOS-style curve; exits faster than it enters. */
+.drawer-motion[data-state="open"] {
+  animation: drawer-in 340ms var(--ease-drawer);
+}
+
+.drawer-motion[data-state="closed"] {
+  animation: drawer-out 220ms var(--ease-out) forwards;
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes drawer-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Collapse: animates to the content's own height via grid rows. */
+/* Visibility (also overriding Tailwind's own .collapse utility) drops closed content from tab order once it has folded. */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 240ms var(--ease-in-out), visibility 0s 240ms;
+}
+
+.collapse > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 240ms var(--ease-in-out), visibility 0s;
+}
+
+.chev {
+  transition: transform 240ms var(--ease-in-out);
+}
+
+[aria-expanded="true"] > .chev,
+[aria-expanded="true"] .chev {
+  transform: rotate(180deg);
+}
+
+/* Setup steps slide the way you're going: Continue comes in from the right, Back from the left. */
+.step-in-right {
+  animation: step-in-right 260ms var(--ease-out) both;
+}
+
+.step-in-left {
+  animation: step-in-left 260ms var(--ease-out) both;
+}
+
+@keyframes step-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@keyframes step-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+/* The stepper line to the step you just reached fills from the left. */
+.line-fill {
+  transform-origin: left;
+  animation: bar-fill 420ms var(--ease-in-out) both;
+}
+
+/* A value that just changed under the user's eye blinks cyan once. */
+.blink {
+  animation: blink 600ms ease;
+}
+
+@keyframes blink {
+  from {
+    background-color: color-mix(in srgb, hsl(var(--chart-1)) 12%, var(--parsel-surface));
+  }
+}
+
+/* A new row opens in place to its own height (pair with .flash on its content). */
+.open-in {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: open-in 240ms var(--ease-out);
+}
+
+.open-in > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes open-in {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+/* A deleted row folds to nothing so the list closes the gap; the caller removes it afterwards. */
+.fold-away {
+  display: grid;
+  animation: fold-away 240ms var(--ease-in-out) forwards;
+}
+
+.fold-away > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes fold-away {
+  from {
+    grid-template-rows: 1fr;
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* A row the user just created flashes cyan once, so the eye finds it. */
+.flash {
+  animation: flash 1400ms var(--ease-out) 1;
+}
+
+.open-in.flash {
+  animation: open-in 240ms var(--ease-out), flash 1400ms var(--ease-out) 1;
+}
+
+@keyframes flash {
+  0%,
+  30% {
+    background-color: color-mix(in srgb, hsl(var(--chart-1)) 22%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+/* Icon swap: two icons share a slot; the outgoing one blurs and shrinks. */
+.swap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.swap > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    filter 180ms var(--ease-out);
+}
+
+.swap > :last-child,
+.swap[data-on="true"] > :first-child {
+  opacity: 0;
+  transform: scale(0.5);
+  filter: blur(2px);
+}
+
+.swap[data-on="true"] > :last-child {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+/* A number badge that pops when it changes (re-keyed by its value). */
+.count-pop {
+  animation: count-pop 260ms var(--ease-spring);
+}
+
+@keyframes count-pop {
+  from {
+    transform: scale(0.7);
+  }
+}
+
+/* New content settles in: 4px rise, 2px blur clearing. */
+.settle-in {
+  animation: settle-in 260ms var(--ease-out) both;
+}
+
+@keyframes settle-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(2px);
+  }
+}
+
+/* Plain fade for content that replaces a loader. */
+.fade-up {
+  animation: fade-up 240ms var(--ease-out) both;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Budget bars fill once on first load. --n staggers them. */
+.bar-fill {
+  transform-origin: left;
+  animation: bar-fill 800ms var(--ease-out) both;
+  animation-delay: calc(200ms + var(--n, 0) * 45ms);
+}
+
+@keyframes bar-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* A count that rolls up or down when it changes (re-keyed by its value). */
+.roll-up {
+  animation: roll-up 220ms var(--ease-out);
+}
+
+.roll-down {
+  animation: roll-down 220ms var(--ease-out);
+}
+
+@keyframes roll-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+
+@keyframes roll-down {
+  from {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+
+/* Import done: the ring pops in, then the check draws itself. */
+.done-ring {
+  animation: done-ring 320ms var(--ease-spring) both;
+}
+
+.done-check {
+  stroke-dasharray: 30;
+  animation: done-draw 360ms var(--ease-out) 220ms both;
+}
+
+@keyframes done-ring {
+  from {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+}
+
+@keyframes done-draw {
+  from {
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lattice > i:not(.hole) {
+    animation: lattice-rm 1.4s ease-in-out infinite;
+  }
+
+  .spot::before {
+    display: none;
+  }
+
+  .ov-arrow,
+  .ov-link:hover .ov-arrow,
+  :hover > .arrow {
+    transform: none;
+  }
+
+  .switch-thumb,
+  .collapse,
+  .chev {
+    transition-duration: 0ms;
+    transition-delay: 0ms;
+  }
+
+  .tick-draw,
+  .count-pop,
+  .bar-fill,
+  .flash,
+  .roll-up,
+  .roll-down,
+  .done-ring,
+  .done-check,
+  .open-in {
+    animation: none;
+  }
+
+  .line-fill,
+  .blink,
+  .open-in.flash {
+    animation: none;
+  }
+
+  .fold-away {
+    animation-duration: 1ms;
+  }
+
+  .pop-motion[data-state="open"],
+  .scrim-motion[data-state="open"],
+  .dialog-motion[data-state="open"],
+  .drawer-motion[data-state="open"],
+  .settle-in,
+  .fade-up,
+  .step-in-right,
+  .step-in-left {
+    animation: fade-in 160ms ease;
+  }
+
+  .pop-motion[data-state="closed"],
+  .scrim-motion[data-state="closed"],
+  .dialog-motion[data-state="closed"],
+  .drawer-motion[data-state="closed"] {
+    animation: fade-out 120ms ease forwards;
+  }
+
+  .swap > * {
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .press:active {
+    transform: none;
   }
 }

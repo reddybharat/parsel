@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { setCategoryLimits } from "@/api/tracker";
@@ -17,6 +17,12 @@ export const MAX_MONTHLY_BUDGET = 10_000_000;
 const AMOUNT_ERROR = "Enter an amount above ₹0.";
 const AMOUNT_TOO_HIGH_ERROR = "Enter at most ₹1,00,00,000.";
 const columnHeadClass = "text-[11px] font-semibold uppercase tracking-[0.06em] text-parsel-muted";
+/** How long refilled amounts take to count to their new value. */
+const AMOUNT_TWEEN_MS = 320;
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 function inputId(name: string): string {
   // Encoded, not slugged: "Food & Drink" and "Food Drink" (or two non-Latin names) must not share an id.
@@ -32,28 +38,59 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
  * `initialLimits` pre-fills amounts as unsaved edits (remount with `key` to replace them).
  * `saveBarTarget` moves the status + submit into a host's footer (the setup flow), where
  * `idleHint` explains why Save is disabled before anything is entered.
+ * `countFrom` (with `initialLimits`) makes each refilled amount count from its old value and blink.
  */
 export function CategoryLimits({
   categories,
   rowActions,
+  rowClassName,
   initialLimits,
   submitLabel = "Save changes",
   onSaved,
   saveBarTarget,
   idleHint,
+  countFrom,
 }: {
   categories: Category[];
   rowActions?: (category: Category) => ReactNode;
+  rowClassName?: (category: Category) => string | undefined;
   initialLimits?: Record<string, number>;
   submitLabel?: string;
   onSaved?: () => void;
   saveBarTarget?: HTMLElement | null;
   idleHint?: string;
+  countFrom?: Record<string, number>;
 }): JSX.Element {
   const formId = useId();
-  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(Object.entries(initialLimits ?? {}).map(([name, value]) => [name, String(value)])),
+  // Amounts that refill to a new value; they start at the old one and count over.
+  const [moving] = useState<Array<[string, number, number]>>(() =>
+    countFrom && !prefersReducedMotion()
+      ? Object.entries(initialLimits ?? {})
+          .filter(([name, to]) => (countFrom[name] ?? 0) !== to)
+          .map(([name, to]) => [name, countFrom[name] ?? 0, to])
+      : [],
   );
+  const [drafts, setDrafts] = useState<Record<string, string>>(() => ({
+    ...Object.fromEntries(Object.entries(initialLimits ?? {}).map(([name, value]) => [name, String(value)])),
+    ...Object.fromEntries(moving.map(([name, from]) => [name, String(from)])),
+  }));
+
+  useEffect(() => {
+    if (moving.length === 0) return;
+    const start = performance.now();
+    let frame = 0;
+    const step = (now: number): void => {
+      const t = Math.min(1, (now - start) / AMOUNT_TWEEN_MS);
+      const eased = 1 - (1 - t) ** 3;
+      setDrafts((prev) => ({
+        ...prev,
+        ...Object.fromEntries(moving.map(([name, from, to]) => [name, String(Math.round(from + (to - from) * eased))])),
+      }));
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [moving]);
   const [picks, setPicks] = useState<ReadonlySet<string> | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -169,7 +206,10 @@ export function CategoryLimits({
           <span className="text-destructive">Fix the highlighted amounts. Nothing was saved.</span>
         ) : changeCount > 0 ? (
           <span className="text-parsel-muted">
-            {changeCount} unsaved change{changeCount === 1 ? "" : "s"}
+            <span key={changeCount} className="count-pop inline-block font-semibold text-parsel-text">
+              {changeCount}
+            </span>{" "}
+            unsaved change{changeCount === 1 ? "" : "s"}
           </span>
         ) : disabledReason ? (
           <span className="text-parsel-muted">{idleHint}</span>
@@ -179,7 +219,8 @@ export function CategoryLimits({
         type="submit"
         form={formId}
         className={cn("max-sm:h-11", saveBarTarget ? "max-sm:flex-1" : "max-sm:w-full")}
-        disabled={busy || changeCount === 0}
+        disabled={changeCount === 0}
+        busy={busy}
         aria-describedby={disabledReason ? `${formId}-status` : undefined}
       >
         {busy ? "Saving…" : submitLabel}
@@ -247,7 +288,8 @@ export function CategoryLimits({
               // Only edits to an existing budget are flagged; fresh amounts (Step 4 suggestions) stay plain.
               const changed = item.monthly_limit !== null && isDirty(item);
               return (
-                <div key={item.name} className="flex flex-wrap items-center justify-between gap-x-3 border-b border-parsel-border py-1.5">
+                <div key={item.name} className={rowClassName?.(item)}>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-parsel-border py-1.5">
                   <label htmlFor={id} className="flex min-w-0 flex-1 items-center gap-2 text-sm">
                     <span className="truncate" title={item.name}>
                       {item.name}
@@ -292,6 +334,7 @@ export function CategoryLimits({
                         aria-describedby={rowError ? `${id}-error` : undefined}
                         className={cn(
                           "h-11 scroll-mb-32 pl-6 tabular-nums sm:h-9",
+                          moving.some(([name]) => name === item.name) && "blink",
                           changed && "border-primary",
                           rowError && "border-destructive focus-visible:ring-destructive",
                         )}
@@ -303,6 +346,7 @@ export function CategoryLimits({
                       {rowError}
                     </p>
                   ) : null}
+                </div>
                 </div>
               );
             })}

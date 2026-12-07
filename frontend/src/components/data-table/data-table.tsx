@@ -13,6 +13,7 @@ export function DataTable<TData>({
   skeletonRows = 8,
   empty,
   className,
+  rowClassName,
 }: {
   table: TanstackTable<TData>;
   /** First load with nothing to show yet — render skeleton rows. */
@@ -22,6 +23,8 @@ export function DataTable<TData>({
   skeletonRows?: number;
   empty?: ReactNode;
   className?: string;
+  /** Extra classes per row, e.g. a one-off flash or exit. */
+  rowClassName?: (row: TData) => string | undefined;
 }) {
   const visibleColumns = table.getVisibleLeafColumns();
   const rows = table.getRowModel().rows;
@@ -99,7 +102,11 @@ export function DataTable<TData>({
             rows.map((row) => (
               <TableRow
                 key={row.id}
-                className="group border-0 transition-colors hover:bg-parsel-soft/60"
+                data-row-id={row.id}
+                className={cn(
+                  "group border-0 transition-[background-color,opacity,transform] duration-150 hover:bg-parsel-soft/60",
+                  rowClassName?.(row.original),
+                )}
               >
                 {row.getVisibleCells().map((cell) => (
                   <TableCell

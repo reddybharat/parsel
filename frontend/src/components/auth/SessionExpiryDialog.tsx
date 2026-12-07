@@ -61,9 +61,10 @@ export function SessionExpiryDialog({
             className="flex-1"
             type="button"
             onClick={onStayLoggedIn}
-            disabled={extending || secondsLeft <= 0}
+            disabled={secondsLeft <= 0}
+            busy={extending}
           >
-            {extending ? "Extending..." : "Stay logged in"}
+            {extending ? "Extending…" : "Stay logged in"}
           </Button>
           <Button
             className="flex-1"

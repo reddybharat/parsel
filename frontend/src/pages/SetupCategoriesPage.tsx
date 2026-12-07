@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
+import { LoadingState } from "@/components/feedback/LoadingState";
 import { AddCategoryForm } from "@/components/settings/AddCategoryForm";
 import { SetupLayout } from "@/components/setup/SetupLayout";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export function SetupCategoriesPage(): JSX.Element {
           {error instanceof Error ? error.message : "Could not load categories."}
         </p>
       ) : null}
-      {isPending ? <p className="mt-6 text-sm text-parsel-muted">Loading categories…</p> : null}
+      {isPending ? <LoadingState label="Loading categories…" className="mt-6" /> : null}
 
       {system.length > 0 ? (
         <section aria-labelledby="included-title" className="mt-6 grid gap-3 border border-parsel-border bg-parsel-surface p-5">

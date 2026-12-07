@@ -150,7 +150,7 @@ export function AddBankDrawer({
             <Button type="button" variant="ghost" disabled={busy} onClick={() => handleOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" busy={busy}>
               {busy ? "Adding…" : "Add bank"}
             </Button>
           </DrawerFooter>

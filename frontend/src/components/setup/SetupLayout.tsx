@@ -1,11 +1,16 @@
-import type { ReactNode } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { ParselMark } from "@/components/brand/ParselMark";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+
+/**
+ * The step shown last, so the next step knows which way it was reached.
+ * shortcut: module state, so a full reload forgets it and the step just appears; move to router state if that matters.
+ */
+let lastStepIndex: number | null = null;
 
 export const SETUP_STEPS = [
   { label: "Banks", path: "/setup/banks" },
@@ -39,6 +44,11 @@ export function SetupLayout({
   const navigate = useNavigate();
   const { username, email, logout } = useAuth();
   const current = SETUP_STEPS.findIndex((step) => step.path === pathname);
+  // 1 = reached with Continue, -1 = with Back, 0 = first paint.
+  const [direction] = useState(() => (lastStepIndex === null ? 0 : Math.sign(current - lastStepIndex)));
+  useEffect(() => {
+    lastStepIndex = current;
+  }, [current]);
 
   function handleLogout(): void {
     logout();
@@ -57,17 +67,25 @@ export function SetupLayout({
             {SETUP_STEPS.map((step, index) => {
               const done = index < current;
               const active = index === current;
+              // The step just finished (reached by Continue) draws its tick and fills the line into this one.
+              const justDone = direction > 0 && index === current - 1;
               const content = (
                 <>
                   <span
                     className={cn(
-                      "grid size-6 place-items-center border text-xs font-semibold",
+                      "grid size-6 place-items-center border text-xs font-semibold transition-colors duration-200",
                       active && "border-primary bg-primary text-primary-foreground",
                       done && "border-parsel-nav-active-bg bg-parsel-nav-active-bg text-parsel-nav-active-text",
                       !active && !done && "border-parsel-border",
                     )}
                   >
-                    {done ? <Check className="size-3.5" aria-label="Done" /> : index + 1}
+                    {done ? (
+                      <svg viewBox="0 0 12 12" className="size-3 fill-none stroke-current" strokeWidth={2.5} role="img" aria-label="Done">
+                        <path className={justDone ? "tick-draw" : undefined} d="M2 6.5l2.5 2.5L10 3.5" />
+                      </svg>
+                    ) : (
+                      index + 1
+                    )}
                   </span>
                   {step.label}
                 </>
@@ -80,9 +98,20 @@ export function SetupLayout({
                     "items-center gap-2 text-[13px]",
                     active ? "flex font-semibold text-parsel-text" : "hidden sm:flex",
                     done ? "text-parsel-text" : !active && "text-parsel-muted",
-                    index > 0 && "sm:before:mx-3 sm:before:h-px sm:before:w-9 sm:before:bg-parsel-border sm:before:content-['']",
                   )}
                 >
+                  {index > 0 ? (
+                    <span aria-hidden="true" className="relative mx-3 hidden h-px w-9 overflow-hidden bg-parsel-border sm:block">
+                      {index <= current ? (
+                        <span
+                          className={cn(
+                            "absolute inset-0 bg-parsel-nav-active-bg",
+                            direction > 0 && index === current && "line-fill",
+                          )}
+                        />
+                      ) : null}
+                    </span>
+                  ) : null}
                   {done ? (
                     <Link
                       to={step.path}
@@ -107,7 +136,14 @@ export function SetupLayout({
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className={cn("mx-auto flex w-full flex-1 flex-col px-4 pb-8 pt-6 sm:pt-9", columnClassName)}>
+        <div
+          className={cn(
+            "mx-auto flex w-full flex-1 flex-col px-4 pb-8 pt-6 sm:pt-9",
+            direction > 0 && "step-in-right",
+            direction < 0 && "step-in-left",
+            columnClassName,
+          )}
+        >
           <p className="text-[13px] font-semibold text-parsel-primary">
             Step {current + 1} of {SETUP_STEPS.length}
           </p>

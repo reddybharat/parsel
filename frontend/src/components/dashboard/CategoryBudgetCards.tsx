@@ -128,7 +128,7 @@ export function CategoryBudgetCards({
   const { start, end } = monthRange(month);
   return (
     <div className={className}>
-      {cards.map((card) => {
+      {cards.map((card, index) => {
         const pct = card.limit === null ? null : (card.spend / card.limit) * 100;
         const status = pct === null ? null : statusFor(pct);
         const remaining = card.limit === null ? null : card.limit - card.spend;
@@ -141,7 +141,7 @@ export function CategoryBudgetCards({
         return (
           <div
             key={card.category}
-            className="ov-link ov-cell relative flex min-h-0 flex-col justify-between gap-1 overflow-hidden border border-parsel-border bg-parsel-surface p-2.5"
+            className="ov-link spot ov-cell relative flex min-h-0 flex-col justify-between gap-1 overflow-hidden border border-parsel-border bg-parsel-surface p-2.5"
           >
             <div className="flex items-start justify-between gap-2">
               <Link
@@ -176,7 +176,7 @@ export function CategoryBudgetCards({
             {card.limit === null ? (
               <p className="text-xs text-parsel-muted">
                 No limit ·{" "}
-                <Link to={BUDGETS_PATH} className="relative z-10 font-semibold text-parsel-primary hover:underline">
+                <Link to={BUDGETS_PATH} className="tlink relative z-10 font-semibold text-parsel-primary">
                   Set limit
                 </Link>
               </p>
@@ -193,8 +193,8 @@ export function CategoryBudgetCards({
                   className="h-1.5 min-w-0 flex-1 bg-parsel-soft"
                 >
                   <div
-                    className={`h-full ${pct > 100 ? "bg-parsel-outflow" : "bg-chart-1"}`}
-                    style={{ width: `${Math.min(100, pct)}%` }}
+                    className={`bar-fill h-full ${pct > 100 ? "bg-parsel-outflow" : "bg-chart-1"}`}
+                    style={{ width: `${Math.min(100, pct)}%`, "--n": index } as React.CSSProperties}
                   />
                 </div>
                 <span className="shrink-0 tabular-nums text-[11px] text-parsel-muted">{Math.round(pct)}%</span>
@@ -223,9 +223,9 @@ export function CategoryBudgetCards({
             <p className="ov-mid text-xs text-parsel-muted">{nudge.detail}</p>
             <Link
               to={BUDGETS_PATH}
-              className="mt-auto text-[13px] font-semibold text-parsel-primary after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+              className="mt-auto text-[13px] font-semibold text-parsel-primary after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
             >
-              {nudge.cta} <span aria-hidden="true">→</span>
+              {nudge.cta} <span aria-hidden="true" className="arrow">→</span>
             </Link>
           </div>
         ) : (
