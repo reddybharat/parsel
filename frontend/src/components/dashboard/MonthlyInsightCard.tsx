@@ -44,7 +44,7 @@ export function MonthlyInsightCard({ month }: { month: string }) {
         Based on {facts.txn_count} {facts.txn_count === 1 ? "transaction" : "transactions"} ·{" "}
         <Link
           to={ledgerHref({ category: facts.category, start: facts.month_start, end: facts.month_end })}
-          className="font-semibold text-parsel-primary hover:underline"
+          className="tlink font-semibold text-parsel-primary"
         >
           See them
         </Link>
@@ -56,7 +56,7 @@ export function MonthlyInsightCard({ month }: { month: string }) {
           <li key={question}>
             <Link
               to={`/chat?q=${encodeURIComponent(question)}`}
-              className="block border border-parsel-border px-2.5 py-1.5 text-left text-xs text-parsel-text transition-[transform,colors] duration-150 ease-out hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+              className="block border border-parsel-border px-2.5 py-1.5 text-left text-xs text-parsel-text press hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {question}
             </Link>

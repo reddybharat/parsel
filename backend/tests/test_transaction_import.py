@@ -17,6 +17,7 @@ from auth.deps import get_current_user
 from auth.models import User
 from auth.security import create_access_token
 from main import app
+from tracker.bank_import.errors import BankStatementParseError
 from tracker.bank_import.sbi import BankStatementPasswordError, extract_sbi_rows
 from tracker.schemas import (
     ImportPreviewResponse,
@@ -60,7 +61,7 @@ def _all_banks_active():
     """Treat every catalog bank as an active profile bank for import tests."""
     with patch(
         "tracker.bank_service.list_active_bank_names",
-        new=AsyncMock(return_value=["SBI", "Kotak", "Slice"]),
+        new=AsyncMock(return_value=["SBI", "Kotak", "Slice", "HDFC"]),
     ):
         yield
 
@@ -660,6 +661,89 @@ async def test_preview_kotak_pdf():
     assert all(row.bank == "Kotak" for row in preview.rows)
 
 
+_HDFC_PAGE_1 = [
+    "HDFC BANK Statement of account Page 1 of 2",
+    "Date Narration Chq./Ref.No. ValueDt Withdrawal Deposit Closing Balance",
+    "29/09/2026 UPI-TEST SHOP-TESTSHOP@OKAXIS-NO REMARK 141930666644 29/09/2026 2,200.00 0.00 83,559.00",
+    "01/10/2026 INTEREST PAID TILL 30-SEP-2026 30/09/2026 0.00 474.00 84,033.00",
+    "08/10/2026",
+    "UPI-AMAZON PAY-AMAZONPAYBALANCELOAD@APL-",
+    "UTIB0000100-628172017916-REQUEST FROM AM",
+    "AZO",
+    "628172017916 08/10/2026 100.00 0.00 1,26,767.26",
+    "Generation Date: 01/11/2026",
+]
+_HDFC_PAGE_2 = [
+    "HDFC BANK Statement of account Page 2 of 2",
+    "09/10/2026 NEFT CR-SALARY 99 09/10/2026 0.00 50,000.00 1,76,767.26",
+    "10/10/2026 STUCK 1",
+    "line 2",
+    "line 3",
+    "line 4",
+    "line 5",
+    "line 6",
+    "line 7",
+    "line 8",
+    "line 9",
+    "11/10/2026 UPI-LATER 5 11/10/2026 10.00 0.00 1,76,757.26",
+    "**END OF STATEMENT**",
+    "12/10/2026 UPI-IGNORED 6 12/10/2026 1.00 0.00 1,76,756.26",
+]
+
+
+def _hdfc_pdf_bytes(password: str | None = None) -> bytes:
+    return _make_text_pdf(_HDFC_PAGE_1[:-1] + _HDFC_PAGE_2[1:2] + _HDFC_PAGE_2[-2:], password=password)
+
+
+def test_parse_hdfc_statement_text_pages_wraps_and_end_marker():
+    from tracker.bank_import.hdfc_pdf import parse_hdfc_statement_text
+
+    rows = parse_hdfc_statement_text(chr(10).join(_HDFC_PAGE_1 + _HDFC_PAGE_2))
+    assert len(rows) == 6
+    assert (rows[0].transaction_date, rows[0].amount, rows[0].is_debit) == (
+        "2026-09-29", "2200.00", "true",
+    )
+    assert (rows[1].amount, rows[1].is_debit) == ("474.00", "false")
+    assert "REQUEST FROM AMAZO 628172017916" in rows[2].description
+    assert rows[3].is_debit == "false"
+    assert (rows[4].amount, rows[4].is_debit) == ("", "")
+    assert rows[4].transaction_date == "2026-10-10"
+    assert rows[5].description == "UPI-LATER 5"
+
+
+def test_parse_hdfc_statement_text_no_rows():
+    from tracker.bank_import.hdfc_pdf import parse_hdfc_statement_text
+
+    with pytest.raises(BankStatementParseError):
+        parse_hdfc_statement_text("nothing here")
+
+
+def test_extract_hdfc_pdf_rows():
+    from tracker.bank_import.hdfc_pdf import extract_hdfc_pdf_rows
+
+    rows = extract_hdfc_pdf_rows(_hdfc_pdf_bytes(password="pw"), password="pw")
+    assert len(rows) == 4
+    assert rows[2].description.endswith("628172017916")
+
+
+async def test_preview_hdfc_pdf():
+    with patch(
+        "tracker.services.known_category_map",
+        new=AsyncMock(return_value={}),
+    ), patch(
+        "tracker.services.list_missing_category_names",
+        new=AsyncMock(return_value=[]),
+    ):
+        preview = await preview_transactions_import(
+            _hdfc_pdf_bytes(),
+            user_id=ALICE_ID,
+            bank="HDFC",
+            filename="hdfc.pdf",
+        )
+    assert len(preview.rows) == 4
+    assert all(row.bank == "HDFC" for row in preview.rows)
+
+
 def _sbi_pdf_bytes(password: str | None = None) -> bytes:
     return _make_text_pdf(
         [
@@ -951,7 +1035,7 @@ async def test_preview_uses_per_row_csv_bank_over_form_bank():
         b"transaction_date,category,amount,is_debit,bank\n"
         b"2026-03-01,Grocery,100,true,Kotak\n"
         b"2026-03-02,Grocery,50,true,\n"
-        b"2026-03-03,Grocery,25,true,NotABank\n"
+        b"2026-03-03,Grocery,25,true," + b"x" * 41 + b"\n"
     )
     with patch(
         "tracker.services.known_category_map",
@@ -970,7 +1054,7 @@ async def test_preview_uses_per_row_csv_bank_over_form_bank():
     assert preview.rows[0].is_ready is True
     assert preview.rows[1].bank == "SBI"
     assert preview.rows[1].is_ready is True
-    assert preview.rows[2].bank == "NotABank"
+    assert preview.rows[2].bank == "x" * 41
     assert preview.rows[2].is_ready is False
     assert any(
         issue.field == "bank" and issue.code == "invalid_value"

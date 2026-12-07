@@ -13,6 +13,7 @@ export function DataTable<TData>({
   skeletonRows = 8,
   empty,
   className,
+  rowClassName,
 }: {
   table: TanstackTable<TData>;
   /** First load with nothing to show yet — render skeleton rows. */
@@ -22,6 +23,8 @@ export function DataTable<TData>({
   skeletonRows?: number;
   empty?: ReactNode;
   className?: string;
+  /** Extra classes per row, e.g. a one-off flash or exit. */
+  rowClassName?: (row: TData) => string | undefined;
 }) {
   const visibleColumns = table.getVisibleLeafColumns();
   const rows = table.getRowModel().rows;
@@ -64,6 +67,7 @@ export function DataTable<TData>({
                   className={cn(
                     "sticky top-0 z-10 h-9 border-b border-parsel-border bg-parsel-soft px-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-parsel-muted",
                     header.column.columnDef.meta?.align === "right" && "text-right",
+                    header.column.columnDef.meta?.stickyRight && "right-0 border-l border-parsel-border",
                   )}
                 >
                   {header.isPlaceholder
@@ -98,7 +102,11 @@ export function DataTable<TData>({
             rows.map((row) => (
               <TableRow
                 key={row.id}
-                className="group border-0 transition-colors hover:bg-parsel-soft/60"
+                data-row-id={row.id}
+                className={cn(
+                  "group border-0 transition-[background-color,opacity,transform] duration-150 hover:bg-parsel-soft/60",
+                  rowClassName?.(row.original),
+                )}
               >
                 {row.getVisibleCells().map((cell) => (
                   <TableCell
@@ -106,6 +114,8 @@ export function DataTable<TData>({
                     className={cn(
                       "border-b border-parsel-border px-3 py-2 text-[13px] text-parsel-text",
                       cell.column.columnDef.meta?.align === "right" && "text-right",
+                      cell.column.columnDef.meta?.stickyRight &&
+                        "sticky right-0 border-l border-parsel-border bg-parsel-surface",
                     )}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}

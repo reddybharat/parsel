@@ -2,6 +2,7 @@ const BANK_LOGOS: Record<string, string> = {
   SBI: "/banks/sbi.svg",
   Kotak: "/banks/kotak.svg",
   Slice: "/banks/slice.svg",
+  HDFC: "/banks/hdfc.svg",
 };
 
 export function bankLogoSrc(bank: string): string | undefined {

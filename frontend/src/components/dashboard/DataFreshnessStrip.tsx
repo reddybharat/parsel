@@ -1,6 +1,9 @@
+import { Link } from "react-router-dom";
+
 import type { BankFreshness } from "@/lib/types";
 
 const STALE_AFTER_DAYS = 7;
+const IMPORT_PATH = "/ledger/add";
 const MS_PER_DAY = 86_400_000;
 
 function calendarDaysAgo(iso: string, now = new Date()): number {
@@ -33,19 +36,27 @@ export function DataFreshnessStrip({ freshness }: { freshness: BankFreshness[] }
       <ul className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {freshness.map((item) => {
           const days = item.last_added_at ? calendarDaysAgo(item.last_added_at) : null;
-          const stale = days === null || days > STALE_AFTER_DAYS;
+          const noData = days === null;
+          const stale = days !== null && days > STALE_AFTER_DAYS;
           return (
             <li key={item.bank} className="flex items-center gap-1.5 px-1 py-0.5">
               <span
                 aria-hidden="true"
-                className={`size-2 shrink-0 ${stale ? "bg-parsel-outflow" : "bg-parsel-inflow"}`}
+                className={`size-2 shrink-0 ${noData ? "bg-parsel-muted" : stale ? "bg-parsel-outflow" : "bg-parsel-inflow"}`}
               />
               <span className="font-medium text-parsel-neutral">{item.bank}</span>
               <span className="text-parsel-muted">
-                {days === null ? "no data yet" : addedLabel(days)}
+                {days === null ? "no data yet ·" : addedLabel(days)}
               </span>
+              {noData ? (
+                <Link to={IMPORT_PATH} className="tlink font-semibold text-parsel-primary">
+                  Import →
+                </Link>
+              ) : null}
               {stale ? (
-                <span className="font-semibold text-parsel-outflow">stale, import now</span>
+                <Link to={IMPORT_PATH} className="tlink font-semibold text-parsel-outflow">
+                  stale, import now
+                </Link>
               ) : null}
             </li>
           );

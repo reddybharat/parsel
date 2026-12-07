@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How Parsel runs on your machine</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f3f3f3;
+      --color-ink:     #0a0a0a;
+      --color-muted:   #525252;
+      --font-mono:     'JetBrains Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-mono);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1280px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-size: 0.66rem;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      line-height: 1.2;
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Parsel</p>
+    <h1>How Parsel runs on your machine</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 112 1280 528" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
+        <title id="architecture-title">How Parsel runs on your machine</title>
+        <desc id="architecture-desc">The browser loads the React app, which calls the FastAPI tracker and chat agent; both use one local SQLite file, and only the optional Groq calls leave the computer.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#525252"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#00728a"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect y="112" width="1280" height="528" fill="#f3f3f3"/>
+
+        <!-- Zones (before arrows and nodes) -->
+        <rect x="32" y="148" width="976" height="408" fill="none" stroke="rgba(10,10,10,0.30)" stroke-width="1" stroke-dasharray="4,4"/>
+        <rect x="476" y="152" width="88" height="12" fill="#f3f3f3"/>
+        <text x="520" y="161" fill="#666666" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.14em">YOUR COMPUTER</text>
+
+        <rect x="488" y="196" width="264" height="312" fill="rgba(10,10,10,0.02)" stroke="rgba(10,10,10,0.10)" stroke-width="0.8"/>
+        <rect x="572" y="200" width="96" height="12" fill="#f3f3f3"/>
+        <text x="620" y="209" fill="#666666" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.14em">FASTAPI · :8000</text>
+
+        <!-- Arrows -->
+        <line x1="184" y1="352" x2="240" y2="352" stroke="#525252" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 408,340 H 436 Q 444,340 444,332 V 280 Q 444,272 452,272 H 528" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 408,364 H 436 Q 444,364 444,372 V 424 Q 444,432 452,432 H 528" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 712,284 H 872 Q 880,284 880,292 V 316" fill="none" stroke="#525252" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 712,420 H 872 Q 880,420 880,412 V 388" fill="none" stroke="#00728a" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 712,260 H 1136 Q 1144,260 1144,268 V 316" fill="none" stroke="#2e5aa8" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+        <path d="M 712,444 H 1136 Q 1144,444 1144,436 V 388" fill="none" stroke="#2e5aa8" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+
+        <!-- Arrow labels -->
+        <rect x="460" y="254" width="60" height="12" fill="#f3f3f3"/>
+        <text x="490" y="263" fill="#2e5aa8" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REST + JWT</text>
+
+        <rect x="752" y="290" width="80" height="12" fill="#f3f3f3"/>
+        <text x="792" y="299" fill="#525252" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READ / WRITE</text>
+
+        <rect x="752" y="402" width="80" height="12" fill="#f3f3f3"/>
+        <text x="792" y="411" fill="#00728a" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READ-ONLY SQL</text>
+
+        <rect x="884" y="242" width="80" height="12" fill="#f3f3f3"/>
+        <text x="924" y="251" fill="#2e5aa8" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MONTH SUMMARY</text>
+
+        <rect x="880" y="450" width="88" height="12" fill="#f3f3f3"/>
+        <text x="924" y="459" fill="#2e5aa8" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">QUESTION, ROWS</text>
+
+        <!-- Node: Browser (input) -->
+        <rect x="56" y="316" width="128" height="72" fill="#f3f3f3"/>
+        <rect x="56" y="316" width="128" height="72" fill="rgba(82,82,82,0.10)" stroke="#666666" stroke-width="1"/>
+        <rect x="64" y="324" width="32" height="12" fill="transparent" stroke="rgba(102,102,102,0.40)" stroke-width="0.8"/>
+        <text x="80" y="333" fill="#666666" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER</text>
+        <text x="120" y="356" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Browser</text>
+        <text x="120" y="372" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">localhost</text>
+
+        <!-- Node: React app -->
+        <rect x="240" y="316" width="168" height="72" fill="#f3f3f3"/>
+        <rect x="240" y="316" width="168" height="72" fill="#ffffff" stroke="#0a0a0a" stroke-width="1"/>
+        <rect x="248" y="324" width="24" height="12" fill="transparent" stroke="rgba(10,10,10,0.40)" stroke-width="0.8"/>
+        <text x="260" y="333" fill="#0a0a0a" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+        <text x="324" y="356" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">React app</text>
+        <text x="324" y="372" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">Vite · :5173</text>
+
+        <!-- Node: Tracker -->
+        <rect x="528" y="236" width="184" height="72" fill="#f3f3f3"/>
+        <rect x="528" y="236" width="184" height="72" fill="#ffffff" stroke="#0a0a0a" stroke-width="1"/>
+        <rect x="536" y="244" width="28" height="12" fill="transparent" stroke="rgba(10,10,10,0.40)" stroke-width="0.8"/>
+        <text x="550" y="253" fill="#0a0a0a" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="620" y="276" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Tracker</text>
+        <text x="620" y="292" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">ledger · import · insight</text>
+
+        <!-- Node: Chat agent -->
+        <rect x="528" y="396" width="184" height="72" fill="#f3f3f3"/>
+        <rect x="528" y="396" width="184" height="72" fill="#ffffff" stroke="#0a0a0a" stroke-width="1"/>
+        <rect x="536" y="404" width="40" height="12" fill="transparent" stroke="rgba(10,10,10,0.40)" stroke-width="0.8"/>
+        <text x="556" y="413" fill="#0a0a0a" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AGENT</text>
+        <text x="620" y="436" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Parsel AI</text>
+        <text x="620" y="452" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">LangGraph · /chat</text>
+
+        <!-- Node: SQLite (focal) -->
+        <rect x="800" y="316" width="160" height="72" fill="#f3f3f3"/>
+        <rect x="800" y="316" width="160" height="72" fill="rgba(0,114,138,0.08)" stroke="#00728a" stroke-width="1"/>
+        <rect x="808" y="324" width="24" height="12" fill="transparent" stroke="rgba(0,114,138,0.50)" stroke-width="0.8"/>
+        <text x="820" y="333" fill="#00728a" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <text x="880" y="356" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">SQLite file</text>
+        <text x="880" y="372" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">data/parsel.db</text>
+
+        <!-- Node: Groq (external, optional) -->
+        <rect x="1056" y="316" width="176" height="72" fill="#f3f3f3"/>
+        <rect x="1056" y="316" width="176" height="72" fill="rgba(10,10,10,0.02)" stroke="rgba(10,10,10,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="1064" y="324" width="28" height="12" fill="transparent" stroke="rgba(10,10,10,0.22)" stroke-width="0.8"/>
+        <text x="1078" y="333" fill="#666666" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="1144" y="356" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Groq LLM</text>
+        <text x="1144" y="372" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">only if GROQ_API_KEY</text>
+
+        <!-- Legend strip -->
+        <line x1="32" y1="580" x2="1248" y2="580" stroke="rgba(10,10,10,0.10)" stroke-width="0.8"/>
+        <text x="32" y="596" fill="#525252" font-size="8" font-family="'JetBrains Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="32" y="608" width="14" height="10" fill="rgba(0,114,138,0.08)" stroke="#00728a" stroke-width="1"/>
+        <text x="52" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">All your data</text>
+
+        <rect x="180" y="608" width="14" height="10" fill="#ffffff" stroke="#0a0a0a" stroke-width="1"/>
+        <text x="200" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">App component</text>
+
+        <rect x="332" y="608" width="14" height="10" fill="rgba(10,10,10,0.02)" stroke="rgba(10,10,10,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="352" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">Optional external</text>
+
+        <line x1="504" y1="613" x2="532" y2="613" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="540" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">HTTP API call</text>
+
+        <line x1="672" y1="613" x2="700" y2="613" stroke="#2e5aa8" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+        <text x="708" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">Leaves your computer (optional)</text>
+
+        <line x1="928" y1="613" x2="956" y2="613" stroke="#00728a" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="964" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">Sandboxed, user-scoped query</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

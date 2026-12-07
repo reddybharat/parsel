@@ -46,6 +46,17 @@ def test_pick_insight_facts_takes_largest_absolute_change():
     assert (facts["month_start"], facts["month_end"]) == ("2026-09-01", "2026-09-30")
 
 
+def test_pick_insight_facts_skips_category_with_no_spend_this_month():
+    rows = [
+        *ROWS,
+        {"category": "Travel", "spend": 0.0, "prev_spend": 21306.0, "txn_count": 0},
+    ]
+    facts = _facts(rows)
+    assert facts["category"] == "Dining"
+    assert facts["txn_count"] == 14
+    assert facts["total_prev_spend"] == 54106.0
+
+
 def test_pick_insight_facts_none_without_spend():
     assert pick_insight_facts([], SEPT) is None
     assert pick_insight_facts([{"category": "Dining", "spend": 0.0, "prev_spend": 50.0, "txn_count": 0}], SEPT) is None

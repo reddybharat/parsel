@@ -33,8 +33,8 @@ export function ConfirmDeleteDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="gap-2 sm:gap-2">
-          <Button className="flex-1" variant="destructive" type="button" onClick={onConfirm} disabled={loading}>
-            {loading ? "Deleting..." : "Delete Entry"}
+          <Button className="flex-1" variant="destructive" type="button" onClick={onConfirm} busy={loading}>
+            {loading ? "Deleting…" : "Delete Entry"}
           </Button>
           <Button className="flex-1" variant="secondary" type="button" onClick={onCancel}>
             Cancel

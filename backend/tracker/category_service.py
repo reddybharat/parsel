@@ -17,8 +17,11 @@ from common.database import get_connection, get_readonly_connection
 from common.logger import get_logger
 from tracker.constants import (
     CATEGORY_NAME_MAX_LENGTH,
+    DEFAULT_BUDGET_SHARE,
     MAX_CATEGORY_MONTHLY_LIMIT,
     MAX_CUSTOM_CATEGORIES,
+    MAX_DASHBOARD_CATEGORIES,
+    NON_BUDGET_CATEGORIES,
     SYSTEM_CATEGORIES,
 )
 from tracker.models import Transaction
@@ -47,6 +50,9 @@ class CategoryInfo:
     name: str
     is_system: bool
     monthly_limit: float | None = None
+    budgetable: bool = True
+    default_budget_share: float | None = None
+    on_dashboard: bool = False
 
 
 def normalize_category_name(raw: str) -> str:
@@ -117,6 +123,38 @@ def _limits_from_preferences(preferences: dict[str, Any] | None) -> dict[str, fl
     return limits
 
 
+def _dashboard_from_preferences(preferences: dict[str, Any] | None) -> list[str]:
+    """Category keys picked for the dashboard budget cards, skipping malformed entries."""
+    raw = preferences.get("dashboard_categories", []) if isinstance(preferences, dict) else []
+    if not isinstance(raw, list):
+        return []
+    return [category_key(name) for name in raw if isinstance(name, str)]
+
+
+def _is_budgetable(name: str) -> bool:
+    return name not in NON_BUDGET_CATEGORIES
+
+
+def _category_infos(preferences: dict[str, Any] | None) -> list[CategoryInfo]:
+    system_keys = set(_system_key_map())
+    names = [*SYSTEM_CATEGORIES, *_custom_categories_from_preferences(preferences)]
+    limits = _limits_from_preferences(preferences)
+    picks = set(_dashboard_from_preferences(preferences))
+    items = [
+        CategoryInfo(
+            name=name,
+            is_system=(category_key(name) in system_keys),
+            monthly_limit=limits.get(category_key(name)),
+            budgetable=_is_budgetable(name),
+            default_budget_share=DEFAULT_BUDGET_SHARE.get(name),
+            on_dashboard=category_key(name) in picks,
+        )
+        for name in names
+    ]
+    items.sort(key=lambda item: (not item.is_system, item.name.casefold()))
+    return items
+
+
 async def _load_custom_categories(user_id: uuid.UUID) -> list[str]:
     async with get_readonly_connection() as session:
         preferences = (
@@ -144,19 +182,7 @@ async def list_categories(user_id: uuid.UUID) -> list[CategoryInfo]:
                 select(User.preferences).where(User.id == user_id)
             )
         ).scalar_one_or_none()
-    system_keys = set(_system_key_map())
-    names = [*SYSTEM_CATEGORIES, *_custom_categories_from_preferences(preferences)]
-    limits = _limits_from_preferences(preferences)
-    items = [
-        CategoryInfo(
-            name=name,
-            is_system=(category_key(name) in system_keys),
-            monthly_limit=limits.get(category_key(name)),
-        )
-        for name in names
-    ]
-    items.sort(key=lambda item: (not item.is_system, item.name.casefold()))
-    return items
+    return _category_infos(preferences)
 
 
 async def find_canonical_name(user_id: uuid.UUID, raw: str) -> str | None:
@@ -194,16 +220,11 @@ async def register_category_names(
         custom_categories = _custom_categories_from_preferences(user.preferences)
         known = _system_key_map()
         known.update({category_key(name): name for name in custom_categories})
-        results: list[CategoryInfo] = []
         changed = False
 
         for name in names:
             key = category_key(name)
-            canonical = known.get(key)
-            if canonical is not None:
-                results.append(
-                    CategoryInfo(name=canonical, is_system=key in _system_key_map())
-                )
+            if key in known:
                 continue
             if len(custom_categories) >= MAX_CUSTOM_CATEGORIES:
                 raise ValueError(
@@ -211,17 +232,18 @@ async def register_category_names(
                 )
             custom_categories.append(name)
             known[key] = name
-            results.append(CategoryInfo(name=name, is_system=False))
             changed = True
 
+        preferences = dict(user.preferences or {})
         if changed:
-            preferences = dict(user.preferences or {})
             preferences["custom_categories"] = custom_categories
             user.preferences = preferences
             user.updated_at = datetime.now(timezone.utc)
             user.version_no = int(user.version_no or 0) + 1
 
-    return results
+    # Existing names come back with their saved limit and dashboard pick, not bare defaults.
+    by_key = {category_key(info.name): info for info in _category_infos(preferences)}
+    return [by_key[category_key(name)] for name in names]
 
 
 async def resolve_category_name(
@@ -311,6 +333,11 @@ async def rename_category(
         if moved_limit is not None:
             limits[display_new] = moved_limit
         preferences["category_limits"] = limits
+        picks = _dashboard_from_preferences(preferences)
+        moved_pick = old_key in picks
+        preferences["dashboard_categories"] = [
+            new_key if pick == old_key else pick for pick in picks
+        ]
         user.preferences = preferences
         user.updated_at = datetime.now(timezone.utc)
         user.version_no = int(user.version_no or 0) + 1
@@ -328,7 +355,12 @@ async def rename_category(
             )
         )
 
-    return CategoryInfo(name=display_new, is_system=False, monthly_limit=moved_limit)
+    return CategoryInfo(
+        name=display_new,
+        is_system=False,
+        monthly_limit=moved_limit,
+        on_dashboard=moved_pick,
+    )
 
 
 async def delete_category(user_id: uuid.UUID, raw_name: str) -> None:
@@ -383,6 +415,9 @@ async def delete_category(user_id: uuid.UUID, raw_name: str) -> None:
             if category_key(category) != key
         ]
         preferences["category_limits"] = _without_limit(preferences, key)
+        preferences["dashboard_categories"] = [
+            pick for pick in _dashboard_from_preferences(preferences) if pick != key
+        ]
         user.preferences = preferences
         user.updated_at = datetime.now(timezone.utc)
         user.version_no = int(user.version_no or 0) + 1
@@ -395,18 +430,16 @@ def _without_limit(preferences: dict[str, Any], key: str) -> dict[str, Any]:
     return {name: value for name, value in raw.items() if category_key(str(name)) != key}
 
 
-async def set_category_limit(
+async def set_category_limits(
     user_id: uuid.UUID,
-    raw_name: str,
-    limit: float | None,
-) -> CategoryInfo:
-    """Set or clear (None) the monthly limit of a system or custom category."""
-    if limit is not None and not 0 < limit <= MAX_CATEGORY_MONTHLY_LIMIT:
-        raise ValueError(
-            f"Monthly limit must be above 0 and at most {MAX_CATEGORY_MONTHLY_LIMIT:,}."
-        )
-    key = category_key(validate_category_name(raw_name))
+    limits: dict[str, float | None],
+    dashboard: list[str] | None = None,
+) -> list[CategoryInfo]:
+    """Set or clear (None) monthly limits and optionally replace the dashboard picks.
 
+    All or nothing: any invalid entry raises ValueError and nothing is written.
+    dashboard=None keeps the current picks; picks without a limit are dropped.
+    """
     async with get_connection() as session:
         user = (
             await session.execute(
@@ -420,22 +453,61 @@ async def set_category_limit(
         known.update(
             {category_key(c): c for c in _custom_categories_from_preferences(user.preferences)}
         )
-        canonical = known.get(key)
-        if canonical is None:
-            raise ValueError(f'Unknown category "{raw_name}".')
-
         preferences = dict(user.preferences or {})
-        limits = _without_limit(preferences, key)
-        if limit is not None:
-            limits[canonical] = limit
-        preferences["category_limits"] = limits
+        new_limits = _limits_from_preferences(preferences)
+
+        for raw_name, limit in limits.items():
+            key = category_key(validate_category_name(raw_name))
+            canonical = known.get(key)
+            if canonical is None:
+                raise ValueError(f'Unknown category "{raw_name}".')
+            if limit is None:
+                new_limits.pop(key, None)
+                continue
+            if not _is_budgetable(canonical):
+                raise ValueError(f'"{canonical}" cannot have a monthly limit.')
+            if not 0 < limit <= MAX_CATEGORY_MONTHLY_LIMIT:
+                raise ValueError(
+                    f"Monthly limit must be above 0 and at most {MAX_CATEGORY_MONTHLY_LIMIT:,}."
+                )
+            new_limits[key] = limit
+
+        if dashboard is None:
+            picks = _dashboard_from_preferences(preferences)
+        else:
+            picks = list(dict.fromkeys(category_key(name) for name in dashboard))
+            if len(picks) > MAX_DASHBOARD_CATEGORIES:
+                raise ValueError(
+                    f"You can pick up to {MAX_DASHBOARD_CATEGORIES} categories for the dashboard."
+                )
+            for pick in picks:
+                if pick not in known:
+                    raise ValueError(f'Unknown category "{pick}".')
+                if pick not in new_limits:
+                    raise ValueError(
+                        f'Set a monthly limit for "{known[pick]}" before showing it on the dashboard.'
+                    )
+
+        preferences["category_limits"] = {
+            known[key]: value for key, value in new_limits.items() if key in known
+        }
+        preferences["dashboard_categories"] = [pick for pick in picks if pick in new_limits]
         user.preferences = preferences
         user.updated_at = datetime.now(timezone.utc)
         user.version_no = int(user.version_no or 0) + 1
 
-    return CategoryInfo(
-        name=canonical, is_system=key in _system_key_map(), monthly_limit=limit
-    )
+    return _category_infos(preferences)
+
+
+async def set_category_limit(
+    user_id: uuid.UUID,
+    raw_name: str,
+    limit: float | None,
+) -> CategoryInfo:
+    """Set or clear (None) the monthly limit of a system or custom category."""
+    infos = await set_category_limits(user_id, {raw_name: limit})
+    key = category_key(raw_name)
+    return next(info for info in infos if category_key(info.name) == key)
 
 
 async def list_missing_category_names(

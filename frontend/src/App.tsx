@@ -14,8 +14,10 @@ import { ChatPage } from "./pages/ChatPage";
 import { LandingPage } from "./pages/LandingPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { SearchPage } from "./pages/SearchPage";
-import { SettingsLayoutsPage } from "./pages/SettingsLayoutsPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SetupBudgetsPage } from "./pages/SetupBudgetsPage";
+import { SetupCategoriesPage } from "./pages/SetupCategoriesPage";
+import { SetupImportPage } from "./pages/SetupImportPage";
 
 function AuthenticatedShell() {
   return (
@@ -39,13 +41,15 @@ export default function App() {
             <Route element={<RequireAuth />}>
               <Route path="/setup/banks" element={<BankSetupPage />} />
               <Route element={<RequireProfileBanks />}>
+                <Route path="/setup/import" element={<SetupImportPage />} />
+                <Route path="/setup/categories" element={<SetupCategoriesPage />} />
+                <Route path="/setup/budgets" element={<SetupBudgetsPage />} />
                 <Route element={<AuthenticatedShell />}>
                   <Route path="/overview" element={<OverviewPage />} />
                   <Route path="/ledger/search" element={<SearchPage />} />
                   <Route path="/ledger/add" element={<AddPage />} />
                   <Route path="/chat" element={<ChatPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/settings/lab" element={<SettingsLayoutsPage />} />
                 </Route>
               </Route>
             </Route>

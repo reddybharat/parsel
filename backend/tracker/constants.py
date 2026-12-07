@@ -18,10 +18,14 @@ BANKS = [
     "SBI",
     "Kotak",
     "Slice",
+    "HDFC",
 ]
+BANK_NAME_MAX_LENGTH = 40
+BANK_NAME_FORBIDDEN_CHARS = ("/", "\\")
 BANK_SBI = "SBI"
 BANK_KOTAK = "Kotak"
 BANK_SLICE = "Slice"
+BANK_HDFC = "HDFC"
 
 # Used in spend aggregates (trend, monthly spend); not treated as consumption.
 INVESTMENTS_CATEGORY = "Investments"
@@ -38,6 +42,33 @@ NON_SPEND_CATEGORIES = (
 CATEGORY_NAME_MAX_LENGTH = 40
 MAX_CUSTOM_CATEGORIES = 10
 MAX_CATEGORY_MONTHLY_LIMIT = 10_000_000
+
+MAX_DASHBOARD_CATEGORIES = 8
+
+NON_BUDGET_CATEGORIES = (
+    *NON_SPEND_CATEGORIES,
+    "Income",
+    "Other Income",
+    "Refunds",
+    "Money Lent",
+)
+
+# shortcut: flat split for every income level; tune per income band if users find it off.
+DEFAULT_BUDGET_SHARE: dict[str, float] = {
+    "Rent": 0.25,
+    "Grocery": 0.10,
+    "Dining": 0.05,
+    "Transportation": 0.05,
+    "Shopping": 0.05,
+    "Utilities": 0.04,
+    "Health": 0.03,
+    "Personal": 0.03,
+    "Travel": 0.03,
+    "Entertainment": 0.03,
+    "Subscriptions": 0.02,
+    "Misc": 0.02,
+    "Gifts": 0.01,
+}
 
 SYSTEM_CATEGORIES = [
     "Dining",

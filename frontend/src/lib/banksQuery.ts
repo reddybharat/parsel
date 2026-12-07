@@ -3,6 +3,8 @@ import { queryClient } from "@/lib/queryClient";
 import { setTrackerConfigBanks } from "@/lib/trackerConfigQuery";
 import type { ProfileBank } from "@/lib/types";
 
+export const OPENING_BALANCE_REQUIRED = "Enter an opening balance. Type 0 if you're starting from zero.";
+
 export const banksQueryKey = ["banks"] as const;
 
 export function banksQueryOptions() {

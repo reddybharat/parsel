@@ -89,6 +89,9 @@ export type Category = {
   name: string;
   is_system: boolean;
   monthly_limit: number | null;
+  budgetable: boolean;
+  default_budget_share: number | null;
+  on_dashboard: boolean;
 };
 
 export type TrackerConfig = {
@@ -96,7 +99,7 @@ export type TrackerConfig = {
   payment_methods: string[];
   /** Active profile bank names — used for transaction entry + import dropdowns. */
   banks: string[];
-  /** All known institutions (SBI / Kotak / Slice) for the "add bank" picker. */
+  /** All known institutions (SBI / Kotak / Slice / HDFC) for the "add bank" picker. */
   bank_catalog: string[];
 };
 

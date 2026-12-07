@@ -6,5 +6,7 @@ declare module "@tanstack/react-table" {
     width?: string;
     skeletonWidth?: string;
     label?: string;
+    /** Pin the column to the right edge while the table scrolls sideways. */
+    stickyRight?: boolean;
   }
 }

@@ -68,6 +68,7 @@ export function DailySpendAreaChart({
     return row;
   });
 
+  const allZero = chartData.every((row) => series.every((item) => row[item.bank] === 0));
   const maxDay = days[days.length - 1] ?? 31;
   const axisTicks = [1, 15, maxDay].filter((tick, index, arr) => arr.indexOf(tick) === index);
 
@@ -102,7 +103,7 @@ export function DailySpendAreaChart({
                 </linearGradient>
               ))}
             </defs>
-            <CartesianGrid vertical={false} />
+            <CartesianGrid vertical={false} horizontal={!allZero} />
             <XAxis
               dataKey="day"
               tickLine={false}
@@ -112,6 +113,7 @@ export function DailySpendAreaChart({
               tickFormatter={(value) => `Day ${value}`}
             />
             <YAxis
+              tick={!allZero}
               width={Y_AXIS_WIDTH}
               tickLine={false}
               axisLine={false}

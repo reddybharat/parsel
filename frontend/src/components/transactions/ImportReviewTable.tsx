@@ -18,6 +18,22 @@ import {
 import type { Category } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+/** The selected count rolls up or down as rows are ticked. */
+function RollingCount({ value }: { value: number }) {
+  const previousRef = useRef(value);
+  const direction = value > previousRef.current ? "roll-up" : value < previousRef.current ? "roll-down" : "";
+  useEffect(() => {
+    previousRef.current = value;
+  }, [value]);
+  return (
+    <span className="inline-block overflow-hidden align-top tabular-nums">
+      <span key={value} className={cn("block", direction)}>
+        {value}
+      </span>
+    </span>
+  );
+}
+
 function eligibleKeys(source: EditableImportRow[]): Set<string> {
   return new Set(source.filter(isRowSelectable).map((row) => String(row.source_row)));
 }
@@ -158,15 +174,28 @@ export function ImportReviewTable({
         </div>
         <Button
           type="button"
-          disabled={selectedRows.length === 0 || importing}
+          disabled={selectedRows.length === 0}
+          busy={importing}
           onClick={() => onImport(selectedRows)}
         >
-          {importing ? "Importing…" : `Import ${selectedRows.length} selected`}
+          {importing ? (
+            "Importing…"
+          ) : (
+            <span>
+              Import <RollingCount value={selectedRows.length} /> selected
+            </span>
+          )}
         </Button>
       </div>
 
       <DataTable
         table={table}
+        // Rows that could be imported but are unticked fade, so you can see what won't be saved.
+        rowClassName={(row) =>
+          isRowSelectable(row) && !rowSelection[String(row.source_row)]
+            ? "[&>td:not(:first-child)]:opacity-40"
+            : undefined
+        }
         // Fixed layout so the per-column widths hold instead of being resized by cell content.
         // Top-aligned cells keep inputs on one line when a row shows an inline error below a field.
         // Tighter gutters than the read-only tables: every cell here holds a control already padded.
@@ -175,6 +204,7 @@ export function ImportReviewTable({
           "[&_th]:h-8 [&_th]:px-1.5 [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:align-top",
           "[&_th:first-child]:pl-3 [&_td:first-child]:pl-3",
           "[&_th:last-child]:pr-3 [&_td:last-child]:pr-3",
+          "[&_td]:transition-opacity [&_td]:duration-150",
         )}
         empty={
           <div className="px-6 py-12 text-center text-sm text-parsel-muted">
@@ -182,6 +212,18 @@ export function ImportReviewTable({
           </div>
         }
       />
+      {/* Says what's blocking import, and fades away once it's fixed. */}
+      <p
+        aria-live="polite"
+        className={cn(
+          "shrink-0 text-xs text-parsel-outflow transition-opacity duration-200",
+          attentionCount === 0 && "opacity-0",
+        )}
+      >
+        {attentionCount > 0
+          ? `● ${attentionCount} row${attentionCount === 1 ? " needs" : "s need"} a category or a fix before ${attentionCount === 1 ? "it" : "they"} can be imported.`
+          : "● All rows are ready."}
+      </p>
     </div>
   );
 }

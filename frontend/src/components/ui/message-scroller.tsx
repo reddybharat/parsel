@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { ChevronDown } from "lucide-react"
 import { MessageScroller as MessageScrollerPrimitive } from "@shadcn/react/message-scroller"
 
 import { cn } from "@/lib/utils"
@@ -71,16 +70,17 @@ function MessageScrollerButton({
       render={
         <Button
           variant="outline"
-          size="icon"
+          size="sm"
           className={cn(
-            "absolute bottom-4 end-4 z-10 size-8 rounded-none shadow-none",
-            "opacity-0 transition-opacity group-data-[scrollable=end]/message-scroller:opacity-100",
-            "data-[active=false]:pointer-events-none data-[active=false]:opacity-0",
+            // Fades up when you scroll away from the newest message.
+            "absolute inset-x-0 bottom-2 z-10 mx-auto h-[30px] w-fit gap-1.5 rounded-none bg-parsel-surface px-3 text-xs shadow-[0_6px_18px_-10px_rgb(0_0_0/0.4)]",
+            "translate-y-1.5 opacity-0 group-data-[scrollable=end]/message-scroller:translate-y-0 group-data-[scrollable=end]/message-scroller:opacity-100",
+            "data-[active=false]:pointer-events-none data-[active=false]:translate-y-1.5 data-[active=false]:opacity-0",
             className
           )}
-          aria-label="Scroll to latest message"
+          aria-label="Jump to latest message"
         >
-          <ChevronDown className="size-4" />
+          <span aria-hidden="true">↓</span> Latest
         </Button>
       }
       {...props}

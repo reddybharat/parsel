@@ -153,8 +153,8 @@ export function EditTransactionDialog({
           <Button variant="ghost" type="button" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="button" onClick={onSave} disabled={loading}>
-            {loading ? "Saving..." : "Save Changes"}
+          <Button type="button" onClick={onSave} busy={loading}>
+            {loading ? "Saving…" : "Save Changes"}
           </Button>
         </DialogFooter>
       </DialogContent>

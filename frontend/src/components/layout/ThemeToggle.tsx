@@ -1,15 +1,19 @@
 import { Moon, Sun } from "lucide-react";
 
 import { Switch } from "@/components/ui/switch";
+import { useSaveTheme } from "@/lib/auth";
 import { useTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 export function ThemeToggle() {
-  const { theme, setTheme } = useTheme();
+  const { theme } = useTheme();
+  const saveTheme = useSaveTheme();
   const isDark = theme === "dark";
 
   function handleThemeChange(next: Theme) {
-    setTheme(next);
+    saveTheme(next).catch((err: unknown) => {
+      console.error("Could not save theme preference", err);
+    });
   }
 
   return (

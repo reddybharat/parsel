@@ -1,6 +1,5 @@
 import { FormEvent, useState } from "react";
 
-import { InlineProgress } from "@/components/feedback/InlineProgress";
 import { StatusAlert, type FeedbackMessage } from "@/components/feedback/StatusAlert";
 import { CategorySelect } from "@/components/transactions/CategorySelect";
 import { localDateIso } from "@/components/transactions/LedgerDateRange";
@@ -21,7 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { invalidateDashboardOverview } from "@/lib/dashboardQuery";
 import { createTransaction } from "@/api/tracker";
-import type { Category } from "@/lib/types";
+import type { Category, Transaction } from "@/lib/types";
 
 const fieldLabelClass = "text-xs font-semibold uppercase tracking-wide text-parsel-secondary";
 
@@ -38,7 +37,8 @@ export function AddTransactionDrawer({
   categories: Category[];
   paymentMethods: string[];
   banks: string[];
-  onSaved?: () => void;
+  /** Called with the new row; the caller closes the drawer and points the user at it. */
+  onSaved?: (created: Transaction) => void;
 }) {
   const [amount, setAmount] = useState(0);
   const [isDebit, setIsDebit] = useState(true);
@@ -71,7 +71,7 @@ export function AddTransactionDrawer({
     setFeedback(null);
     setSaving(true);
     try {
-      await createTransaction({
+      const created = await createTransaction({
         amount,
         is_debit: isDebit,
         category,
@@ -81,10 +81,8 @@ export function AddTransactionDrawer({
         description: description.trim() || null,
       });
       void invalidateDashboardOverview();
-      onSaved?.();
-      setFeedback({ variant: "success", title: "Transaction saved" });
-      setAmount(0);
-      setDescription("");
+      resetForm();
+      onSaved?.(created);
     } catch (err) {
       setFeedback({
         variant: "error",
@@ -212,7 +210,6 @@ export function AddTransactionDrawer({
                 />
               </Field>
               {feedback ? <StatusAlert {...feedback} onDismiss={() => setFeedback(null)} /> : null}
-              {saving ? <InlineProgress label="Saving transaction…" /> : null}
             </FieldGroup>
           </div>
 
@@ -220,7 +217,7 @@ export function AddTransactionDrawer({
             <Button variant="secondary" type="button" onClick={() => handleOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" busy={saving}>
               {saving ? "Saving…" : "Save Transaction"}
             </Button>
           </DrawerFooter>

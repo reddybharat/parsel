@@ -1,14 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { ChevronDown, Moon, Pencil, Sun, Trash2 } from "lucide-react";
 
 import { deleteCategory, renameCategory } from "@/api/tracker";
+import { AddCategoryForm } from "@/components/settings/AddCategoryForm";
 import { BanksManager } from "@/components/settings/BanksManager";
 import { CategoryLimits } from "@/components/settings/CategoryLimits";
 import { StatusAlert, type FeedbackMessage } from "@/components/feedback/StatusAlert";
+import { LoadingState } from "@/components/feedback/LoadingState";
+import { Toast, type ToastMessage } from "@/components/feedback/Toast";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Drawer,
   DrawerContent,
@@ -19,7 +30,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useSaveTheme } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { PASSWORD_HINT, passwordStrengthError } from "@/lib/password";
 import { initialsFromProfile } from "@/lib/profile";
@@ -30,10 +41,12 @@ import {
 import { useTheme, type Theme } from "@/lib/theme";
 import type { Category } from "@/lib/types";
 
-const MAX_CUSTOM_CATEGORIES = 10;
 const DEFAULT_OPEN_SECTIONS: readonly SettingsSection[] = ["profile"];
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 const USERNAME_HINT = "3–32 characters: letters, numbers, underscores. You sign in with this.";
+const SAVED_MS = 1500;
+/** Matches the .fold-away animation in index.css. */
+const ROW_FOLD_MS = 240;
 
 const SETTINGS_SECTIONS = [
   "profile",
@@ -58,7 +71,6 @@ function CollapsibleSection({
   id,
   title,
   summary,
-  aside,
   open,
   onToggle,
   children,
@@ -66,7 +78,6 @@ function CollapsibleSection({
   id: SettingsSection;
   title: string;
   summary: string;
-  aside?: React.ReactNode;
   open: boolean;
   onToggle: () => void;
   children: React.ReactNode;
@@ -83,19 +94,22 @@ function CollapsibleSection({
         >
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-parsel-neutral">{title}</span>
-            <span className="mt-0.5 block text-xs font-normal text-parsel-muted">{summary}</span>
+            <span
+              className={cn(
+                "mt-0.5 block text-xs font-normal text-parsel-muted transition-opacity duration-200",
+                open && "opacity-60",
+              )}
+            >
+              {summary}
+            </span>
           </span>
-          <span className="flex shrink-0 items-center gap-3 text-xs font-normal text-parsel-muted">
-            {aside}
-            <ChevronDown
-              className={cn("size-4 transition-transform duration-200", open && "rotate-180")}
-              aria-hidden
-            />
-          </span>
+          <ChevronDown className="chev size-4 shrink-0 text-parsel-muted" aria-hidden />
         </button>
       </h2>
-      <div id={`${id}-panel`} hidden={!open} className="px-6 pb-6 pt-2 md:px-8">
-        {children}
+      <div id={`${id}-panel`} className="collapse" data-open={open}>
+        <div>
+          <div className="px-6 pb-6 pt-2 md:px-8">{children}</div>
+        </div>
       </div>
     </section>
   );
@@ -135,7 +149,8 @@ export function SettingsPage() {
     updateProfile,
     changePassword,
   } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme } = useTheme();
+  const saveTheme = useSaveTheme();
   const location = useLocation();
   const scrollRootRef = useRef<HTMLDivElement>(null);
   const [openSections, setOpenSections] = useState<ReadonlySet<SettingsSection>>(
@@ -147,6 +162,12 @@ export function SettingsPage() {
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<FeedbackMessage | null>(null);
+  const [profileSaved, setProfileSaved] = useState(false);
+  // Keeps the error text while its row folds closed.
+  const lastUsernameErrorRef = useRef("");
+  if (usernameError) lastUsernameErrorRef.current = usernameError;
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
 
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: "",
@@ -164,7 +185,6 @@ export function SettingsPage() {
     error: categoriesErr,
   } = useQuery(trackerConfigQueryOptions());
   const categories = trackerConfig?.categories ?? [];
-  const customCategories = categories.filter((item) => item.is_system === false);
 
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [categoryErrorLedgerName, setCategoryErrorLedgerName] = useState<string | null>(null);
@@ -172,6 +192,8 @@ export function SettingsPage() {
   const [renaming, setRenaming] = useState<Category | null>(null);
   const [deleting, setDeleting] = useState<Category | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [addedCategory, setAddedCategory] = useState<string | null>(null);
+  const [leavingCategory, setLeavingCategory] = useState<string | null>(null);
 
   function toggleSection(section: SettingsSection) {
     setOpenSections((prev) => {
@@ -208,10 +230,17 @@ export function SettingsPage() {
     );
   }, [categoriesFailed, categoriesErr]);
 
+  useEffect(() => {
+    if (!profileSaved) return;
+    const timer = window.setTimeout(() => setProfileSaved(false), SAVED_MS);
+    return () => window.clearTimeout(timer);
+  }, [profileSaved]);
+
   const profileDirty =
     nameForm.firstName.trim() !== (firstName ?? "") ||
     nameForm.lastName.trim() !== (lastName ?? "") ||
     usernameDraft.trim() !== (username ?? "");
+  const showSaved = profileSaved && !profileDirty;
 
   async function handleSaveProfile(event: React.FormEvent) {
     event.preventDefault();
@@ -230,7 +259,7 @@ export function SettingsPage() {
         last_name: nameForm.lastName.trim() || null,
         username: nextUsername,
       });
-      setProfileFeedback({ variant: "success", title: "Profile saved." });
+      setProfileSaved(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not save profile.";
       if (/username/i.test(message)) {
@@ -245,13 +274,10 @@ export function SettingsPage() {
   }
 
   async function handleThemeChange(next: Theme) {
-    const previous = theme;
-    setTheme(next);
     setProfileFeedback(null);
     try {
-      await updateProfile({ preferences: { theme: next } });
+      await saveTheme(next);
     } catch (err) {
-      setTheme(previous);
       setProfileFeedback({
         variant: "error",
         title: err instanceof Error ? err.message : "Could not save theme.",
@@ -298,6 +324,7 @@ export function SettingsPage() {
       });
       resetPasswordForm();
       setPasswordDrawerOpen(false);
+      setToast({ text: "Password updated", id: Date.now() });
     } catch (err) {
       setPasswordFeedback({
         variant: "error",
@@ -347,8 +374,13 @@ export function SettingsPage() {
       const next = categories.filter(
         (item) => item.name.toLocaleLowerCase() !== targetName.toLocaleLowerCase(),
       );
-      setTrackerConfigCategories(next);
       setDeleting(null);
+      // The row folds away first; the list drops it once the gap has closed.
+      setLeavingCategory(targetName);
+      window.setTimeout(() => {
+        setTrackerConfigCategories(next);
+        setLeavingCategory(null);
+      }, ROW_FOLD_MS);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not delete category.";
       setCategoryError(message);
@@ -417,15 +449,25 @@ export function SettingsPage() {
                       disabled={profileSaving}
                       autoComplete="username"
                       aria-invalid={usernameError ? true : undefined}
-                      aria-describedby="settings-username-help"
+                      aria-describedby={usernameError ? "settings-username-error" : "settings-username-help"}
                     />
-                    {usernameError ? (
-                      <FieldError id="settings-username-help" className="text-xs">{usernameError}</FieldError>
-                    ) : (
-                      <FieldDescription id="settings-username-help" className="text-xs">
-                        {USERNAME_HINT}
-                      </FieldDescription>
-                    )}
+                    {/* The error opens under the field in place of the hint. One wrapper keeps the field's gap single. */}
+                    <div>
+                    <div className="collapse" data-open={!usernameError}>
+                      <div>
+                        <FieldDescription id="settings-username-help" className="text-xs">
+                          {USERNAME_HINT}
+                        </FieldDescription>
+                      </div>
+                    </div>
+                    <div className="collapse" data-open={Boolean(usernameError)}>
+                      <div>
+                        <FieldError id="settings-username-error" className="text-xs">
+                          {usernameError ?? lastUsernameErrorRef.current}
+                        </FieldError>
+                      </div>
+                    </div>
+                    </div>
                   </Field>
                   <Field className="gap-1.5">
                     <FieldLabel htmlFor="settings-email">Email</FieldLabel>
@@ -443,17 +485,25 @@ export function SettingsPage() {
                 </div>
               </div>
               <div className="mt-6 flex flex-wrap items-center gap-3">
-                <Button type="submit" className="w-fit" disabled={profileSaving || !profileDirty}>
-                  {profileSaving ? "Saving…" : "Save profile"}
+                <Button
+                  type="submit"
+                  className={cn("w-fit", showSaved && "disabled:opacity-100")}
+                  disabled={!profileDirty}
+                  busy={profileSaving}
+                >
+                  {showSaved ? (
+                    <svg viewBox="0 0 16 16" className="size-3.5 fill-none stroke-current" strokeWidth={2.2} aria-hidden>
+                      <path className="tick-draw" d="M3 8.5l3 3L13 4.5" />
+                    </svg>
+                  ) : null}
+                  {profileSaving ? "Saving…" : showSaved ? "Saved" : "Save profile"}
                 </Button>
                 <div role="status" aria-live="polite" className="min-h-5 text-xs">
-                  {profileFeedback && (profileFeedback.variant === "error" || !profileDirty) ? (
-                    <span className={profileFeedback.variant === "error" ? "text-destructive" : "text-parsel-muted"}>
-                      {profileFeedback.title}
-                    </span>
-                  ) : profileDirty ? (
-                    <span className="text-parsel-muted">Unsaved changes</span>
-                  ) : null}
+                  {profileFeedback?.variant === "error" ? (
+                    <span className="text-destructive">{profileFeedback.title}</span>
+                  ) : showSaved ? null : (
+                    <span className="text-parsel-muted">{profileDirty ? "Unsaved changes." : "No changes yet."}</span>
+                  )}
                 </div>
               </div>
             </form>
@@ -496,7 +546,7 @@ export function SettingsPage() {
           <CollapsibleSection
             id="banks"
             title="Banks"
-            summary="Opening balances drive Net Portfolio Balance. Inactive banks hide when adding transactions."
+            summary="Opening balances add up to your total bank balance. Inactive banks hide when adding transactions."
             open={openSections.has("banks")}
             onToggle={() => toggleSection("banks")}
           >
@@ -505,9 +555,8 @@ export function SettingsPage() {
 
           <CollapsibleSection
             id="categories"
-            title="Categories"
-            summary="Monthly limits drive the Overview budget cards. Custom categories can be renamed or deleted."
-            aside={`${customCategories.length}/${MAX_CUSTOM_CATEGORIES} custom`}
+            title="Categories & budgets"
+            summary="Monthly budgets drive the Overview budget cards. Custom categories can be renamed or deleted."
             open={openSections.has("categories")}
             onToggle={() => toggleSection("categories")}
           >
@@ -531,50 +580,58 @@ export function SettingsPage() {
               </div>
             ) : null}
             {categoriesLoading ? (
-              <p className="text-sm text-parsel-muted">Loading categories…</p>
+              <LoadingState label="Loading categories…" />
             ) : (
-              <CategoryLimits
-                categories={categories}
-                rowActions={(item) =>
-                  item.is_system === false ? (
-                    <>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8"
-                        aria-label={`Rename ${item.name}`}
-                        title="Rename"
-                        disabled={categoryBusyName === item.name}
-                        onClick={() => {
-                          setRenaming(item);
-                          setRenameDraft(item.name);
-                          setCategoryError(null);
-                          setCategoryErrorLedgerName(null);
-                        }}
-                      >
-                        <Pencil className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 text-parsel-danger-text hover:bg-parsel-danger-bg hover:text-parsel-danger-text"
-                        aria-label={`Delete ${item.name}`}
-                        title="Delete"
-                        disabled={categoryBusyName === item.name}
-                        onClick={() => {
-                          setDeleting(item);
-                          setCategoryError(null);
-                          setCategoryErrorLedgerName(null);
-                        }}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
+              <>
+                <div className="mb-4">
+                  <AddCategoryForm categories={categories} onAdded={(created) => setAddedCategory(created.name)} />
+                </div>
+                <CategoryLimits
+                  categories={categories}
+                  rowClassName={(item) =>
+                    item.name === leavingCategory ? "fold-away" : item.name === addedCategory ? "open-in flash" : undefined
+                  }
+                  rowActions={(item) =>
+                    item.is_system === false ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8"
+                          aria-label={`Rename ${item.name}`}
+                          title="Rename"
+                          disabled={categoryBusyName === item.name}
+                          onClick={() => {
+                            setRenaming(item);
+                            setRenameDraft(item.name);
+                            setCategoryError(null);
+                            setCategoryErrorLedgerName(null);
+                          }}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-parsel-danger-text hover:bg-parsel-danger-bg hover:text-parsel-danger-text"
+                          aria-label={`Delete ${item.name}`}
+                          title="Delete"
+                          disabled={categoryBusyName === item.name}
+                          onClick={() => {
+                            setDeleting(item);
+                            setCategoryError(null);
+                            setCategoryErrorLedgerName(null);
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
                     </>
                   ) : null
                 }
               />
+              </>
             )}
           </CollapsibleSection>
         </div>
@@ -651,11 +708,11 @@ export function SettingsPage() {
               type="button"
               onClick={() => void handleChangePassword()}
               disabled={
-                passwordSaving ||
                 !passwordForm.currentPassword ||
                 !passwordForm.newPassword ||
                 !passwordForm.confirmPassword
               }
+              busy={passwordSaving}
             >
               {passwordSaving ? "Updating…" : "Update password"}
             </Button>
@@ -702,35 +759,31 @@ export function SettingsPage() {
             >
               Cancel
             </Button>
-            <Button
-              type="button"
-              disabled={Boolean(categoryBusyName)}
-              onClick={() => void handleRename()}
-            >
+            <Button type="button" busy={Boolean(categoryBusyName)} onClick={() => void handleRename()}>
               {categoryBusyName ? "Saving…" : "Save"}
             </Button>
           </DrawerFooter>
         </DrawerContent>
       </Drawer>
 
-      <Drawer
+      <Dialog
         open={Boolean(deleting)}
         onOpenChange={(next) => !categoryBusyName && !next && setDeleting(null)}
       >
-        <DrawerContent className="sm:max-w-md" showCloseButton={!categoryBusyName}>
-          <DrawerHeader>
-            <DrawerTitle className="text-xl font-semibold tracking-tight text-parsel-neutral">
-              Delete category
-            </DrawerTitle>
-          </DrawerHeader>
-          <p className="text-sm leading-relaxed text-parsel-muted">
-            Delete <span className="font-semibold text-parsel-neutral">{deleting?.name}</span>?
-            This is only allowed when no transactions use this category.
-          </p>
-          <DrawerFooter className="shrink-0">
+        <DialogContent className="max-w-md sm:rounded-none" showCloseButton={!categoryBusyName}>
+          <DialogHeader>
+            <DialogTitle className="text-xl font-semibold tracking-tight text-parsel-neutral">
+              Delete category?
+            </DialogTitle>
+            <DialogDescription>
+              <span className="font-semibold text-parsel-neutral">{deleting?.name}</span> and its budget
+              will be removed. This is only allowed when no transactions use this category.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-2">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               disabled={Boolean(categoryBusyName)}
               onClick={() => setDeleting(null)}
             >
@@ -739,14 +792,16 @@ export function SettingsPage() {
             <Button
               type="button"
               variant="destructive"
-              disabled={Boolean(categoryBusyName)}
+              busy={Boolean(categoryBusyName)}
               onClick={() => void handleDelete()}
             >
               {categoryBusyName ? "Deleting…" : "Delete category"}
             </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );
 }

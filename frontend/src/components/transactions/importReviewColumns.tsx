@@ -18,11 +18,13 @@ const DESCRIPTION_MIN_PX = 28; // matches h-7
 
 function ImportDescriptionField({
   value,
+  label,
   expanded,
   disabled,
   onChange,
 }: {
   value: string;
+  label: string;
   expanded: boolean;
   disabled: boolean;
   onChange: (next: string | null) => void;
@@ -44,6 +46,7 @@ function ImportDescriptionField({
         title={value || undefined}
         disabled={disabled}
         placeholder="—"
+        aria-label={label}
         onChange={(e) => onChange(e.target.value || null)}
         className="h-7 min-w-0 truncate rounded-none border-input px-2 text-xs shadow-none"
       />
@@ -57,11 +60,17 @@ function ImportDescriptionField({
       title={value || undefined}
       disabled={disabled}
       placeholder="—"
+      aria-label={label}
       rows={1}
       onChange={(e: ChangeEvent<HTMLTextAreaElement>) => onChange(e.target.value || null)}
       className="min-h-7 resize-none overflow-hidden rounded-none border-input px-2 py-1.5 text-xs leading-snug shadow-none"
     />
   );
+}
+
+/** Accessible name for a row control, e.g. "Amount, row 6": the column header isn't announced per cell. */
+function rowLabel(field: string, row: EditableImportRow): string {
+  return `${field}, row ${row.source_row}`;
 }
 
 function fieldIssue(row: EditableImportRow, field: string): ImportFieldIssue | undefined {
@@ -117,7 +126,7 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 /** Hover/focus summary of everything blocking a row, so "Fix" says what to fix. */
-function RowIssuesHint({ issues }: { issues: ImportFieldIssue[] }) {
+function RowIssuesHint({ issues, label }: { issues: ImportFieldIssue[]; label: string }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -131,6 +140,7 @@ function RowIssuesHint({ issues }: { issues: ImportFieldIssue[] }) {
         onMouseLeave={() => setOpen(false)}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
+        aria-label={label}
       >
         <AlertCircle className="size-3 shrink-0" aria-hidden />
         Fix
@@ -236,6 +246,7 @@ export function createImportReviewColumns({
               }
               disabled={row.original.imported}
               placeholder="Date"
+              aria-label={rowLabel("Date", row.original)}
               className={cn(
                 "h-7 rounded-none px-2 text-xs shadow-none",
                 "[&_svg]:size-3.5",
@@ -275,6 +286,7 @@ export function createImportReviewColumns({
               }
               disabled={row.original.imported}
               aria-invalid={Boolean(issue)}
+              aria-label={rowLabel("Type", row.original)}
             >
               <NativeSelectOption value="">Type</NativeSelectOption>
               <NativeSelectOption value="debit">Debit</NativeSelectOption>
@@ -320,6 +332,7 @@ export function createImportReviewColumns({
               placeholder="Category"
               size="xs"
               invalid={Boolean(issue) && !unknown}
+              aria-label={rowLabel("Category", row.original)}
             />
             {unknown ? (
               <button
@@ -355,6 +368,7 @@ export function createImportReviewColumns({
               className={cn(fieldInputClass(issue), "tabular-nums text-right")}
               inputMode="decimal"
               aria-invalid={Boolean(issue)}
+              aria-label={rowLabel("Amount", row.original)}
             />
           </FieldShell>
         );
@@ -392,6 +406,7 @@ export function createImportReviewColumns({
               }
               disabled={row.original.imported}
               aria-invalid={Boolean(issue)}
+              aria-label={rowLabel("Method", row.original)}
             >
               <NativeSelectOption value="">—</NativeSelectOption>
               {paymentMethods.map((item) => (
@@ -413,6 +428,7 @@ export function createImportReviewColumns({
       cell: ({ row }) => (
         <ImportDescriptionField
           value={row.original.description ?? ""}
+          label={rowLabel("Description", row.original)}
           expanded={!row.original.imported && !row.original.is_ready}
           disabled={row.original.imported}
           onChange={(next) =>
@@ -463,6 +479,7 @@ export function createImportReviewColumns({
                 onClick={() =>
                   onRowChange(row.original.source_row, { force_duplicate: true })
                 }
+                aria-label={rowLabel("Import anyway", row.original)}
               >
                 Import anyway
               </button>
@@ -483,7 +500,7 @@ export function createImportReviewColumns({
             </span>
           );
         }
-        return <RowIssuesHint issues={row.original.issues} />;
+        return <RowIssuesHint issues={row.original.issues} label={rowLabel("Fix issues", row.original)} />;
       },
     },
     ...(onRemoveRow

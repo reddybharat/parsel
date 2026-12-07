@@ -308,7 +308,7 @@ async def create_transaction(
 ) -> TransactionResponse:
     t0 = time.perf_counter()
     try:
-        await assert_bank_writable(current_user.id, payload.bank)
+        bank = await assert_bank_writable(current_user.id, payload.bank)
         canonical_category = await resolve_category_name(
             current_user.id,
             payload.category,
@@ -324,7 +324,7 @@ async def create_transaction(
             amount=float(payload.amount),
             is_debit=bool(payload.is_debit),
             category=canonical_category,
-            bank=payload.bank,
+            bank=bank,
             payment_method=payload.payment_method.strip() if payload.payment_method else None,
             transaction_date=payload.transaction_date,
             description=payload.description,

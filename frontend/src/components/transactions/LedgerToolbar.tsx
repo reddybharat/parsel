@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import type { Table } from "@tanstack/react-table";
-import { Download, Plus, RotateCcw, Search, X } from "lucide-react";
+import { Check, Download, Plus, RotateCcw, Search, X } from "lucide-react";
 
 import { DataTableFilterSelect } from "@/components/data-table/data-table-filter-select";
 import { DataTableViewOptions } from "@/components/data-table/data-table-view-options";
@@ -18,6 +19,9 @@ export type LedgerFilters = {
   /** "" = any, "debit" = money out, "credit" = money in. */
   direction: "" | "debit" | "credit";
 };
+
+/** How long Export shows "Exported" after a download. */
+const EXPORTED_MS = 1500;
 
 const DIRECTION_OPTIONS = [
   { value: "debit", label: "Money out" },
@@ -45,10 +49,19 @@ export function LedgerToolbar({
   paymentMethods: string[];
   banks: string[];
   table: Table<Transaction>;
-  onExport: () => void;
+  /** Resolves true when the file was downloaded. */
+  onExport: () => Promise<boolean>;
   canExport: boolean;
   onAdd: () => void;
 }) {
+  const [exported, setExported] = useState(false);
+
+  useEffect(() => {
+    if (!exported) return;
+    const timer = window.setTimeout(() => setExported(false), EXPORTED_MS);
+    return () => window.clearTimeout(timer);
+  }, [exported]);
+
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <div className="relative min-w-[13rem] flex-1">
@@ -69,16 +82,19 @@ export function LedgerToolbar({
           aria-label="Search transactions"
           className="h-8 border-parsel-border pl-8 pr-8 text-xs"
         />
-        {filters.query ? (
-          <button
-            type="button"
-            onClick={() => onFiltersChange({ query: "" })}
-            aria-label="Clear search"
-            className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-parsel-muted transition-colors hover:text-parsel-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            <X className="size-3.5" />
-          </button>
-        ) : null}
+        {/* The × fades in once there's text. */}
+        <button
+          type="button"
+          onClick={() => onFiltersChange({ query: "" })}
+          aria-label="Clear search"
+          aria-hidden={!filters.query}
+          tabIndex={filters.query ? undefined : -1}
+          className={`absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-parsel-muted transition-[color,opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:text-parsel-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+            filters.query ? "scale-100 opacity-100" : "pointer-events-none scale-75 opacity-0"
+          }`}
+        >
+          <X className="size-3.5" />
+        </button>
       </div>
 
       <LedgerDateRange
@@ -139,12 +155,19 @@ export function LedgerToolbar({
         <Button
           variant="outline"
           size="sm"
-          onClick={onExport}
+          onClick={async () => {
+            if (await onExport()) setExported(true);
+          }}
           disabled={!canExport}
           className="h-8 gap-2 text-parsel-muted hover:text-parsel-text"
         >
-          <Download />
-          <span className="hidden sm:inline">Export</span>
+          <span className="swap" data-on={exported} aria-hidden>
+            <Download />
+            <Check />
+          </span>
+          <span className="hidden sm:inline" aria-live="polite">
+            {exported ? "Exported" : "Export"}
+          </span>
         </Button>
         <Button type="button" size="sm" className="h-8 gap-1.5" onClick={onAdd}>
           <Plus />

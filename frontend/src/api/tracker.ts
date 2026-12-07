@@ -1,3 +1,4 @@
+import { normalizeCategories } from "@/lib/categories";
 import { deleteJson, getBlob, getJson, patchJson, postJson, postMultipart, putJson } from "./client";
 import type {
   BankSetup,
@@ -93,10 +94,11 @@ export function renameCategory(oldName: string, newName: string) {
   return patchJson<Category>("/categories", { old_name: oldName, new_name: newName });
 }
 
-export function setCategoryLimit(name: string, monthlyLimit: number | null) {
-  return putJson<Category>(`/categories/${encodeURIComponent(name)}/limit`, {
-    monthly_limit: monthlyLimit,
-  });
+export async function setCategoryLimits(
+  limits: Record<string, number | null>,
+  dashboard: string[] | null = null,
+): Promise<Category[]> {
+  return normalizeCategories(await putJson<unknown>("/categories/limits", { limits, dashboard }));
 }
 
 export function deleteCategory(name: string) {
