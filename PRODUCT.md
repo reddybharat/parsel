@@ -12,7 +12,7 @@ Individuals in India tracking their own personal spending and cash flow in INR â
 
 ## Product Purpose
 
-Parsel is a local-first, INR-focused personal finance tracker that runs on the user's own computer, with all data in one SQLite file. Users set up their banks, import bank statements (SBI, Kotak, Slice, HDFC) or CSV, log and search transactions, set monthly category budgets, watch a spending dashboard, export CSV, and ask natural-language questions over their own transaction data through Parsel AI. Success means a trustworthy personal ledger they can operate quickly and query in plain language.
+Parsel is a local-first, INR-focused personal finance tracker that runs on the user's own computer, with all data in one SQLite file. Users set up their banks, import bank statements (Excel, CSV or PDF, from any bank), log and search transactions, set monthly category budgets, watch a spending dashboard, export CSV, and ask natural-language questions over their own transaction data through Parsel AI. Success means a trustworthy personal ledger they can operate quickly and query in plain language.
 
 ## Positioning
 
@@ -23,7 +23,7 @@ INR-first personal ledger that stays on the user's machine, with conversational 
 - Guided four-step setup for new accounts: banks and opening balances, first import, categories, budgets
 - Overview dashboard: bank balance, inflow, spending, left over, projected spend, spend charts, budget cards, data freshness, insight of the month; month and bank filters
 - Searchable ledger to filter, sort, create, edit, delete, and export transactions (including by bank)
-- Bulk import via CSV template or bank statements (SBI Excel/PDF, Kotak PDF, Slice PDF, HDFC PDF), with review before save
+- Bulk import of bank statements (Excel, CSV and PDF from any bank, checked against the running balance), with review before save
 - Parsel AI chat for read-only questions over transaction data (including bank-scoped totals)
 - Settings for profile, theme, password, banks, categories and budgets
 - Local accounts (register/login) with JWT-scoped per-user data
@@ -31,7 +31,7 @@ INR-first personal ledger that stays on the user's machine, with conversational 
 ## Capabilities and Constraints
 
 - All amounts are stored and displayed in Indian Rupees (â‚¹)
-- Each transaction carries a `bank` label from the user's profile banks (catalog SBI, Kotak, Slice, HDFC, or a custom name); new creates/imports require an active one. Statement import supports only the catalog banks
+- Each transaction carries a `bank` label from the user's profile banks (catalog SBI, Kotak, Slice, HDFC, or a custom name); new creates/imports require an active one. Statement import works for any bank, catalog or custom
 - Up to 10 custom categories; monthly budgets on spending categories; up to 8 dashboard budget picks
 - Multi-user: transactions and chat threads are scoped to the authenticated user
 - Chat assistant is read-only over transaction data (no write tools for money movement)

@@ -19,11 +19,6 @@ from tracker.bank_import.errors import (
 
 PDF_MAGIC = b"%PDF"
 
-_MONEY_RE = re.compile(
-    r"(?:₹|Rs\.?\s*|INR\s*)?([\d,]+\.\d{2})",
-    re.IGNORECASE,
-)
-
 _MONTHS = {
     "jan": 1,
     "feb": 2,
@@ -57,9 +52,10 @@ def is_pdf_bytes(content: bytes) -> bool:
 def extract_pdf_text_pages(
     content: bytes,
     password: Optional[str] = None,
+    mode: str = "plain",
 ) -> list[str]:
     """
-    Decrypt (if needed) and return plain text per page.
+    Decrypt (if needed) and return text per page. `mode="layout"` keeps the columns as spacing.
 
     Raises BankStatementPasswordError / BankStatementParseError.
     """
@@ -94,7 +90,7 @@ def extract_pdf_text_pages(
         pages: list[str] = []
         for page in reader.pages:
             try:
-                text = page.extract_text() or ""
+                text = page.extract_text(extraction_mode=mode) or ""
             except FileNotDecryptedError as exc:
                 raise BankStatementPasswordError("Incorrect password.") from exc
             pages.append(text)
@@ -131,33 +127,7 @@ def format_amount(value: Decimal) -> str:
     return f"{quantized:.2f}"
 
 
-def find_money_amounts(text: str) -> list[Decimal]:
-    """Return all money-like numbers found in text (order preserved)."""
-    amounts: list[Decimal] = []
-    for match in _MONEY_RE.finditer(text or ""):
-        try:
-            amounts.append(parse_money(match.group(1)))
-        except ValueError:
-            continue
-    return amounts
-
-
-def parse_mon_date(text: str) -> Optional[str]:
-    """
-    Parse dates like ``19 Jul '26`` or ``02 Jul 2026`` to ISO YYYY-MM-DD.
-    """
-    text = (text or "").strip()
-    match = re.match(
-        r"^(\d{1,2})\s+([A-Za-z]{3})\s+['’]?(\d{2}|\d{4})$",
-        text,
-    )
-    if not match:
-        return None
-    day = int(match.group(1))
-    month = _MONTHS.get(match.group(2).lower()[:3])
-    if not month:
-        return None
-    year = int(match.group(3))
+def _iso_date(year: int, month: int, day: int) -> Optional[str]:
     if year < 100:
         year = 2000 + year if year <= 68 else 1900 + year
     try:
@@ -166,15 +136,29 @@ def parse_mon_date(text: str) -> Optional[str]:
         return None
 
 
-def parse_dmy_date(text: str) -> Optional[str]:
-    match = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", (text or "").strip())
+def parse_mon_date(text: str) -> Optional[str]:
+    """
+    Parse dates like ``19 Jul '26``, ``02 Jul 2026`` or ``05-Oct-2026`` to ISO YYYY-MM-DD.
+    """
+    text = (text or "").strip()
+    match = re.match(
+        r"^(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s-]+['’]?(\d{4}|\d{2})$",
+        text,
+    )
     if not match:
         return None
-    day, month, year = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-    try:
-        return date(year, month, day).isoformat()
-    except ValueError:
+    month = _MONTHS.get(match.group(2).lower()[:3])
+    if not month:
         return None
+    return _iso_date(int(match.group(3)), month, int(match.group(1)))
+
+
+def parse_dmy_date(text: str) -> Optional[str]:
+    """Parse ``dd/mm/yyyy``, ``dd/mm/yy``, ``dd-mm-yyyy`` or ``dd.mm.yy`` to ISO YYYY-MM-DD."""
+    match = re.match(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$", (text or "").strip())
+    if not match:
+        return None
+    return _iso_date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
 
 
 def infer_is_debit(

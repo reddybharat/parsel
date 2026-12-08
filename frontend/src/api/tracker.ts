@@ -61,6 +61,9 @@ export type ImportPreviewResult = {
   duplicate_row_count: number;
   new_categories: string[];
   errors: string[];
+  /** Rows matching the statement's running balance, out of the rows that can be checked; null when not checked. */
+  reconciled_row_count: number | null;
+  checkable_row_count: number | null;
 };
 
 export type ReviewedImportRow = {
@@ -175,19 +178,4 @@ export function importReviewedTransactions(payload: {
   approved_new_categories: string[];
 }) {
   return postJson<ImportResult>("/transactions/import/reviewed", payload);
-}
-
-export function importTransactions(
-  file: File,
-  options: { bank: string; createMissingCategories?: boolean },
-) {
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("bank", options.bank);
-  formData.append("create_missing_categories", options.createMissingCategories ? "true" : "false");
-  return postMultipart<ImportResult>("/transactions/import", formData);
-}
-
-export function downloadImportTemplate() {
-  return getBlob("/transactions/import-template");
 }

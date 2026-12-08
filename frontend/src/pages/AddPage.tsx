@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, Plus, Upload } from "lucide-react";
+import { Plus, Upload } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { EmptyState } from "../components/feedback/EmptyState";
@@ -37,7 +37,6 @@ import {
   trackerConfigQueryOptions,
 } from "@/lib/trackerConfigQuery";
 import {
-  downloadImportTemplate,
   importReviewedTransactions,
   previewImportTransactions,
 } from "../api/tracker";
@@ -54,19 +53,14 @@ type ImportSummary = {
   totals: { outflow: number; inflow: number } | null;
 };
 
-/** Banks whose statement also comes as Excel; the rest of the statement banks are PDF only. */
-const EXCEL_STATEMENT_BANKS = new Set(["SBI"]);
 const WHOLE_RUPEES = 0;
 /** The done totals count up just after the check draws. */
 const DONE_COUNT_DELAY_MS = 300;
 const DONE_COUNT_STAGGER_MS = 80;
 
-function statementHint(bank: string, statementBanks: string[]): string {
+function statementHint(bank: string): string {
   if (!bank) return "Pick a bank first.";
-  if (!statementBanks.includes(bank)) return "Use the CSV template for this bank.";
-  return EXCEL_STATEMENT_BANKS.has(bank)
-    ? `${bank} Excel or PDF statement, or the CSV template.`
-    : `${bank} PDF statement, or the CSV template.`;
+  return `${bank} statement as Excel, CSV or PDF. Excel or CSV reads most reliably.`;
 }
 
 function BankLogo({ bank }: { bank: string }) {
@@ -173,6 +167,7 @@ export function AddPage({
   const [bulkFeedback, setBulkFeedback] = useState<FeedbackMessage | null>(null);
   const [bulkStep, setBulkStep] = useState<BulkStep>("idle");
   const [reviewRows, setReviewRows] = useState<EditableImportRow[]>([]);
+  const [balanceCheck, setBalanceCheck] = useState<{ reconciled: number; checkable: number } | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pickedBank, setImportBank] = useState("");
@@ -190,6 +185,7 @@ export function AddPage({
     setBulkStep("idle");
     setSummary(null);
     setReviewRows([]);
+    setBalanceCheck(null);
     setFileName(null);
     setPendingFile(null);
     // Allow re-selecting the same file after a reset.
@@ -270,24 +266,6 @@ export function AddPage({
     [resetBulkPreview],
   );
 
-  async function onDownloadTemplate() {
-    try {
-      const blob = await downloadImportTemplate();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "transactions_import_template.csv";
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setBulkFeedback({
-        variant: "error",
-        title: "Download failed",
-        description: err instanceof Error ? err.message : "Template download failed.",
-      });
-    }
-  }
-
   async function onPreviewImport(selectedFile: File) {
     setBulkFeedback(null);
     setBulkStep("reading");
@@ -298,6 +276,7 @@ export function AddPage({
       });
       if (result.file_errors.length) {
         setReviewRows([]);
+        setBalanceCheck(null);
         // Synchronous so the password box is enabled before it takes focus.
         flushSync(() => setBulkStep("idle"));
         if (result.file_errors.some((message) => LOCKED_FILE_ERROR.test(message))) {
@@ -316,6 +295,11 @@ export function AddPage({
         .map(toEditableRow)
         .map((row) => recomputeRow(row, categories, banks));
       setReviewRows(editable);
+      setBalanceCheck(
+        result.checkable_row_count === null || result.reconciled_row_count === null
+          ? null
+          : { reconciled: result.reconciled_row_count, checkable: result.checkable_row_count },
+      );
       setBulkStep("preview");
       if (editable.length === 0) {
         setBulkFeedback({
@@ -405,7 +389,6 @@ export function AddPage({
   const reviewActive = bulkStep !== "idle" && bulkStep !== "reading" && reviewRows.length > 0;
   // After an import the table stays only while rows are left to deal with.
   const rowsLeft = reviewRows.some((row) => !row.imported);
-  const statementBanks = trackerConfig?.bank_catalog ?? [];
 
   useEffect(() => {
     if (reviewRows.length === 0) return;
@@ -582,22 +565,9 @@ export function AddPage({
                     )}
 
                     <Field>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <FieldLabel htmlFor="bulk-csv" className={fieldLabelClass}>
-                          CSV, Excel, or PDF
-                        </FieldLabel>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 gap-1.5 px-2 text-xs font-semibold uppercase tracking-wide text-parsel-primary hover:bg-parsel-soft"
-                          onClick={() => void onDownloadTemplate()}
-                          disabled={busyBulk}
-                        >
-                          <Download className="size-3.5" aria-hidden />
-                          Download CSV Template
-                        </Button>
-                      </div>
+                      <FieldLabel htmlFor="bulk-csv" className={fieldLabelClass}>
+                        CSV, Excel, or PDF
+                      </FieldLabel>
 
                       {setup && !LOCKABLE_FILE.test(fileName ?? "") ? null : (
                       <div className="mb-3 max-w-xs">
@@ -664,7 +634,7 @@ export function AddPage({
                           <path d="M19 3v6h6M16 24V14M12 18l4-4 4 4" />
                         </svg>
                         <b className="max-w-full truncate text-sm font-semibold">{fileName ?? "Drop a statement here"}</b>
-                        <span className="text-xs text-parsel-muted">{statementHint(importBank, statementBanks)}</span>
+                        <span className="text-xs text-parsel-muted">{statementHint(importBank)}</span>
                         <span className="inline-flex h-8 items-center gap-1.5 border border-parsel-border bg-parsel-surface px-3 text-xs font-medium">
                           <Upload className="size-3.5" aria-hidden />
                           {fileName ? "Choose another file" : "Choose file"}
@@ -735,6 +705,12 @@ export function AddPage({
                           ? "Set a category on each row (required). Red fields need a fix before you can import."
                           : `${readyCount} row${readyCount === 1 ? "" : "s"} ready. Select what to keep, then import.`}
                       </p>
+                      {balanceCheck && balanceCheck.reconciled < balanceCheck.checkable ? (
+                        <p className="mt-1 text-xs text-parsel-danger-text">
+                          {balanceCheck.reconciled} of {balanceCheck.checkable} rows match the statement balance. Check the
+                          highlighted rows.
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <Button

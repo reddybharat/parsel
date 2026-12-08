@@ -44,8 +44,7 @@ export function BankPicker({
           <NativeSelectOption value={OTHER_BANK}>Other bank…</NativeSelectOption>
         </NativeSelect>
         <FieldDescription id={`${id}-hint`} className="text-xs">
-          Statement import works for SBI, Kotak, Slice and HDFC. For other banks, add rows by hand or with
-          the CSV template.
+          Excel, CSV and PDF statements import from any bank.
         </FieldDescription>
       </Field>
       {bank === OTHER_BANK ? (

@@ -1,6 +1,8 @@
 # Parsel
 
-A local-first personal finance tracker for India. Import the statements your bank already gives you, see where the money went, set monthly budgets, and ask questions about your spending in plain English. Everything lives in one SQLite file on your own computer: no bank login, no cloud account, no database server.
+**A personal finance tracker for India that runs on your own computer.**
+
+Drop in the statement your bank already emails you, check every row before it's saved, and see where the month went. Set budgets, search years of transactions, and ask questions in plain English. There's no bank login, no cloud account and no database server. Everything lives in one SQLite file on your disk.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
@@ -9,15 +11,25 @@ A local-first personal finance tracker for India. Import the statements your ban
 
 <sub>All screenshots use made-up demo data.</sub>
 
-## Features
+**[Get started](#get-started)** · [Importing statements](#importing-statements) · [Privacy](#privacy) · [How it's built](#how-its-built) · [Development](#development)
 
-- **Guided setup**: four steps for a new account. Add your banks and opening balances, import a first statement, choose categories, then set budgets (suggested from your take-home income, worked out in the browser and never saved).
-- **Dashboard**: total bank balance, inflow, spending, investments, money left over and projected spend for the month; daily or monthly spend charts you can filter by category; budget cards for up to 8 categories you pick; how fresh each bank's data is; and a one-line insight of the month.
-- **Statement import**: SBI (Excel/PDF, password-protected files too), Kotak (PDF), Slice (PDF) and HDFC (PDF), plus a CSV template for any bank. Every row is shown in a review table before anything is saved, with blank categories pre-filled from your own history (see [Category suggestions](#category-suggestions)).
-- **Ledger**: search, filter, sort, add, edit and delete transactions; export what you filtered to CSV.
-- **Banks and categories**: the built-in banks or any custom bank name; system categories plus up to 10 of your own, each with an optional monthly budget.
-- **Parsel AI**: ask "how much did I spend on dining in Kotak last month?" and get an answer from your own ledger. The model writes SQL that runs in a read-only sandbox scoped to your rows (see [How it's built](#how-its-built)).
-- **Light and dark theme**, saved to your account; layouts that work on a phone.
+## Why Parsel
+
+- **Works with any bank.** Excel, CSV and PDF statements are read from their column headers and layout, not from a per-bank template. Every row is checked against the statement's running balance, so you know the import is right before you save it.
+- **Your data stays home.** One file, `data/parsel.db`, on your machine. The AI features are optional, and without an API key nothing leaves your computer.
+- **Answers from your own ledger.** Ask "how much did I spend on dining in Kotak last month?" and Parsel AI writes a query against your transactions, in a read-only sandbox that can only see your rows.
+
+## What it does
+
+| | |
+|---|---|
+| **Guided setup** | Four steps for a new account: add your banks and opening balances, import a first statement, pick categories, set budgets. Budgets can be suggested from your take-home income, which is worked out in the browser and never saved. |
+| **Dashboard** | Total bank balance, inflow, spending, investments, money left over and projected spend for the month. Daily or monthly spend charts with a category filter, budget cards for up to 8 categories, how fresh each bank's data is, and a one-line insight of the month. |
+| **Statement import** | Excel (`.xlsx`, password-protected too), CSV and PDF from any bank. Rows land in a review table with categories pre-filled from your own history, and nothing is saved until you import. |
+| **Ledger** | Search, filter, sort, add, edit and delete transactions. Export what you filtered to CSV. |
+| **Banks and categories** | The built-in banks (SBI, Kotak, HDFC, Slice) or any bank name you type. System categories plus up to 10 of your own, each with an optional monthly budget. |
+| **Parsel AI** | Plain-English questions about your spending, answered with tables from your own data. |
+| **Everywhere else** | Light and dark theme saved to your account, and layouts that work on a phone. |
 
 Amounts are Indian Rupees (₹) throughout. A bank is a label on each transaction, not a linked account: Parsel never connects to your bank.
 
@@ -28,44 +40,19 @@ Amounts are Indian Rupees (₹) throughout. A bank is a label on each transactio
 | ![Ledger with search, date, category, method, bank and type filters, export, and a paginated transaction table](docs/screenshots/ledger.png) | ![Setup step 4 of 4: budgets suggested from a ₹95,000 take-home income, with dashboard checkboxes for each category](docs/screenshots/setup-budgets.png) |
 | **Ledger**: search, filter, edit, export | **Guided setup**: budgets suggested from your income |
 
-## Privacy
+## Get started
 
-Your data stays in `data/parsel.db` on your machine. The one exception is optional: if you add a Groq API key, Parsel AI sends your question and the rows its queries return to Groq, and the dashboard insight sends that month's summary figures. Without a key, nothing leaves your computer (the insight falls back to a template sentence). The database file is not encrypted, so treat it like any other private document.
+No coding needed. You need an internet connection and about 10 minutes.
 
-## How it's built
+### 1. Download Parsel
 
-| Layer | Tech |
-|---|---|
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui (Radix), TanStack Query and Table, Recharts |
-| Backend | Python, FastAPI, SQLAlchemy (async), Pydantic, JWT auth with bcrypt |
-| Storage | SQLite (WAL mode), plain-SQL migrations applied on startup |
-| AI | LangGraph agent on Groq (`openai/gpt-oss-120b` by default) |
-| Parsing | pypdf, openpyxl, msoffcrypto-tool |
-
-A few parts worth a look:
-
-- **Sandboxed text-to-SQL.** The chat agent's only database access is a separate read-only connection. A randomly named temp view filters `transactions` to the signed-in user, and a SQLite authorizer refuses anything else: other tables, writes, `PRAGMA`, `ATTACH`, and look-alike CTEs. The user id comes from a context variable, never a tool argument, so the model can't choose whose data it reads. Results are capped at 200 rows. [`test_chat_agent_role.py`](backend/tests/test_chat_agent_role.py) tries to break out.
-- **Grounded insight.** The insight of the month is computed in SQL; the LLM only phrases it. If the sentence contains a number that isn't in the facts, it's thrown away and a template sentence is used instead.
-- **Statement parsers** for four banks' PDF and Excel layouts, including encrypted SBI files and multi-page Slice statements.
-- **Category suggestions without AI.** Bank narrations are reduced to a merchant key and matched against your own past categories.
-- **Self-upgrading database.** Pending migrations run in order on startup, each in its own transaction, after backing up the file.
-- **Double-click setup** for Windows, macOS and Linux that installs Python and Node.js if they're missing, pulls updates, and upgrades the database.
-
-Docs: [ARCHITECTURE.md](ARCHITECTURE.md) (code layout, API boundaries), [DESIGN.md](DESIGN.md) (design system), [migrations/README.md](migrations/README.md) (schema, backups).
-
-## Quick setup
-
-No coding needed. You need an internet connection and about 10 minutes. Everything Parsel stores stays in one file on your computer (`data/parsel.db`); there is no database server to install.
-
-### 1. Get Parsel
-
-**Recommended, with Git** (makes updating one step). Install Git ([git-scm.com](https://git-scm.com/downloads); on a Mac it is offered automatically the first time you type `git`), then in a terminal:
+**With Git** (recommended, because updating is then a single step). Install Git from [git-scm.com](https://git-scm.com/downloads); on a Mac it's offered the first time you type `git`. Then in a terminal:
 
 ```cmd
 git clone -b release https://github.com/reddybharat/parsel.git
 ```
 
-**Or download the zip** from GitHub (pick the `release` branch first) and unzip it somewhere easy to find, like Documents.
+**Or as a zip:** on GitHub, switch to the `release` branch, download the zip, and unzip it somewhere easy to find, like Documents.
 
 ### 2. Run setup once
 
@@ -75,24 +62,34 @@ git clone -b release https://github.com/reddybharat/parsel.git
 | Mac | Double-click `run-parsel/macos/setup.command`. If macOS says it can't be opened, right-click it, choose **Open**, then **Open** again |
 | Linux (Ubuntu 24.04+, Debian 12+) | In a terminal in the Parsel folder: `bash run-parsel/linux/setup.sh` |
 
-Setup prints each step (`[1/5] Python 3.11+ ... found 3.12.4`) and, if one fails, what to do about it.
+Setup prints each step (`[1/5] Python 3.11+ ... found 3.12.4`), and if a step fails it tells you what to do.
 
-- Missing Python or Node.js is installed for you: winget on Windows, Homebrew on a Mac (setup tells you how to get Homebrew if you don't have it), apt on Linux (asks for your password). Other Linux systems, or releases too old to have Python 3.11 and Node.js 18, get a message pointing to python.org and nodejs.org.
-- It asks for a Groq API key, free at [console.groq.com/keys](https://console.groq.com/keys). Only the chat assistant and the Overview insight sentence use it; press Enter to skip. Add one later by pasting it after `GROQ_API_KEY=` in `backend/.env`, then restarting Parsel.
+- **Python or Node.js missing?** Setup installs them: winget on Windows, Homebrew on a Mac (it tells you how to get Homebrew if you don't have it), apt on Linux (it asks for your password). On other Linux systems, or releases too old for Python 3.11 and Node.js 18, it points you to python.org and nodejs.org.
+- **Groq API key.** Setup asks for one; it's free at [console.groq.com/keys](https://console.groq.com/keys). Only Parsel AI and the dashboard's insight sentence use it, so press Enter to skip if you like. To add one later, paste it after `GROQ_API_KEY=` in `backend/.env` and restart Parsel.
 
-### 3. Every time you use Parsel
+### 3. Start Parsel
 
-Start it with `run-parsel\windows\start.bat` (Windows), `run-parsel/macos/start.command` (Mac) or `bash run-parsel/linux/start.sh` (Linux). Your browser opens at [http://localhost:5173](http://localhost:5173) once it's ready; the first time, create an account (it exists only on your computer) and the guided setup takes it from there. Keep the window open while you use Parsel, and close it (or press Ctrl+C) to stop.
+| Your computer | Do this |
+|---|---|
+| Windows | Double-click `run-parsel\windows\start.bat` |
+| Mac | Double-click `run-parsel/macos/start.command` |
+| Linux | `bash run-parsel/linux/start.sh` |
+
+Your browser opens [http://localhost:5173](http://localhost:5173) once Parsel is ready. The first time, create an account (it exists only on your computer) and the guided setup takes over. Keep the window open while you use Parsel; close it, or press Ctrl+C, to stop.
 
 ### Updating
 
-Run setup again. It downloads the latest `release` code, restarts itself, updates packages, and upgrades your database (after backing it up). It skips anything already done and keeps your settings and data.
+Run setup again. It downloads the latest `release` code, restarts itself, updates packages, and backs up your database before upgrading it. Steps that are already done get skipped, and your settings and data are kept.
 
-If you downloaded the zip instead of using Git: download the new zip, unzip it, copy the `data` folder (and `backend/.env`) from your old Parsel folder into the new one, run setup in the new folder, and only then delete the old folder. **Your data lives in `data/`; deleting it without copying deletes your transactions.**
+**If you used the zip:** download and unzip the new zip, copy the `data` folder and `backend/.env` from your old Parsel folder into the new one, run setup in the new folder, and only then delete the old folder.
 
-Backups and restores are in [`migrations/README.md`](migrations/README.md#backups). Coming from the old PostgreSQL version: see [Moving from Postgres](migrations/README.md#moving-from-postgres).
+> [!WARNING]
+> Your transactions live in the `data/` folder. Deleting it without copying it first deletes your data.
 
-### What the scripts do
+For backups and restores, see [migrations/README.md](migrations/README.md#backups). Coming from the old PostgreSQL version? See [Moving from Postgres](migrations/README.md#moving-from-postgres).
+
+<details>
+<summary><strong>What the setup and start scripts do</strong></summary>
 
 Everything is in [`run-parsel/`](run-parsel/): one folder per OS with a `setup` and a `start` script, plus two Python helpers they share.
 
@@ -103,23 +100,63 @@ Everything is in [`run-parsel/`](run-parsel/): one folder per OS with a `setup` 
 | `configure.py` | Writes `backend/.env` with a random `JWT_SECRET` and your Groq key, only if the file doesn't exist yet, then creates or upgrades the database (backing it up first) |
 | `open_browser.py` | Waits until port 5173 answers, then opens [http://localhost:5173](http://localhost:5173) |
 
-The rest of this README is the manual setup, for developers.
+</details>
 
-## Prerequisites
+## Importing statements
+
+Go to **Import Data**, pick the bank, and choose the file your bank gave you.
+
+| Format | Notes |
+|---|---|
+| Excel (`.xlsx`) | Password-protected files work: Parsel asks for the password. Older `.xls` files aren't supported; open them in Excel and save as `.xlsx`. |
+| CSV | The bank's own export, with its usual headers. |
+| PDF | Password-protected files work. The PDF must contain text: a scanned image of a statement can't be read. |
+
+**How a statement is read.** Parsel finds the header row by its column names (Date, Narration, Withdrawal, Deposit, Balance and their many spellings), or for a PDF by the layout of each line. It then walks the rows against the statement's running balance. A row whose amount explains the change in balance is marked as a match. If some rows don't match, the review screen says so ("12 of 14 rows match the statement balance") so you can check those rows before saving.
+
+**Categories fill themselves in from your history, without AI.** The bank's narration (`UPI/DR/4123/SWIGGY/YESB/swiggy@ybl`) is reduced to a merchant key (`SWIGGY`). If at least 60% of your past transactions with that merchant share one category, that category is pre-filled. New merchants, or ones you've split across categories, stay blank for you to pick. Interest credits come in as Other Income. Every import and every category fix in the ledger makes the next import better, with nothing to train or schedule.
+
+You still review and edit every row before anything is saved.
+
+## Privacy
+
+Your data stays in `data/parsel.db` on your machine. The only exception is optional: if you add a Groq API key, Parsel AI sends your question and the rows its queries return to Groq, and the dashboard insight sends that month's summary figures. Without a key nothing leaves your computer, and the insight falls back to a template sentence.
+
+The database file is not encrypted, so treat it like any other private document.
+
+## How it's built
+
+![Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Parsel AI agent; both use one local SQLite file, and only the optional Groq calls leave the computer.](docs/diagrams/architecture.svg)
+
+| Layer | Tech |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui (Radix), TanStack Query and Table, Recharts |
+| Backend | Python, FastAPI, SQLAlchemy (async), Pydantic, JWT auth with bcrypt |
+| Storage | SQLite (WAL mode), plain-SQL migrations applied on startup |
+| AI | LangGraph agent on Groq (`openai/gpt-oss-120b` by default) |
+| Parsing | pypdf, openpyxl, msoffcrypto-tool |
+
+Parts worth a look:
+
+- **Sandboxed text-to-SQL.** The chat agent's only database access is a separate read-only connection. A randomly named temp view filters `transactions` to the signed-in user, and a SQLite authorizer refuses everything else: other tables, writes, `PRAGMA`, `ATTACH` and look-alike CTEs. The user id comes from a context variable, never a tool argument, so the model can't choose whose data it reads. Results are capped at 200 rows. [`test_chat_agent_role.py`](backend/tests/test_chat_agent_role.py) tries to break out.
+- **One statement engine for every bank.** No per-bank parsers: header synonyms with fuzzy matching for Excel and CSV, line layout for PDF, and the running balance as the check for all three ([`backend/tracker/bank_import/`](backend/tracker/bank_import/)).
+- **Grounded insight.** The insight of the month is computed in SQL and the LLM only phrases it. If the sentence contains a number that isn't in the facts, it's thrown away and a template sentence is used.
+- **Self-upgrading database.** Pending migrations run in order on startup, each in its own transaction, after the file is backed up.
+- **Double-click setup** for Windows, macOS and Linux that installs Python and Node.js if they're missing, pulls updates and upgrades the database.
+
+More detail: [ARCHITECTURE.md](ARCHITECTURE.md) (code layout, routes, database access), [DESIGN.md](DESIGN.md) (design system), [PRODUCT.md](PRODUCT.md) (who it's for), [migrations/README.md](migrations/README.md) (schema, backups, restores).
+
+## Development
+
+The rest of this README is the manual setup, for working on Parsel itself. Commands are for Windows `cmd`, run from the repo root unless noted.
+
+### Prerequisites
 
 - **Python** 3.11+ (3.12 recommended), whose built-in SQLite is 3.35+ (every python.org build is)
 - **Node.js** 18+ and npm
-- **Groq API key**: only for the chat assistant and the Overview insight (`GROQ_API_KEY`)
+- **Groq API key**, only for Parsel AI and the dashboard insight
 
-Commands below are for Windows `cmd`, run from the repo root unless noted.
-
-## First-time setup
-
-### 1) Database
-
-Nothing to do: the API creates `data\parsel.db` and applies [`migrations/`](migrations/) on startup.
-
-### 2) Backend
+### Install
 
 ```cmd
 python -m venv venv
@@ -127,28 +164,24 @@ venv\Scripts\activate.bat
 pip install -r backend\requirements.txt
 copy backend\.env.example backend\.env
 notepad backend\.env
+
+cd frontend
+npm install
 ```
 
-Fill in `backend\.env` (see [Configuration](#configuration)). To generate a `JWT_SECRET`:
+Generate a `JWT_SECRET` for `backend\.env` with:
 
 ```cmd
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-### 3) Frontend
+[`frontend/.npmrc`](frontend/.npmrc) sets `legacy-peer-deps=true`, because `@shadcn/react` declares React 19 peers while the app is on React 18.
 
-```cmd
-cd frontend
-npm install
-```
+There is no database step: the API creates `data\parsel.db` and applies [`migrations/`](migrations/) on startup.
 
-[`frontend/.npmrc`](frontend/.npmrc) sets `legacy-peer-deps=true`: `@shadcn/react` declares React 19 peers while the app is on React 18.
+### Run
 
-## Run
-
-Use two terminals.
-
-**Backend:**
+In two terminals:
 
 ```cmd
 venv\Scripts\activate.bat
@@ -156,112 +189,53 @@ cd backend
 uvicorn main:app --reload
 ```
 
-- API: [http://127.0.0.1:8000](http://127.0.0.1:8000)
-- Interactive API docs: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-
-**Frontend:**
-
 ```cmd
 cd frontend
 npm run dev
 ```
 
-- UI: [http://127.0.0.1:5173](http://127.0.0.1:5173). Vite proxies `/api` to the backend on port 8000.
+| | |
+|---|---|
+| App | [http://127.0.0.1:5173](http://127.0.0.1:5173) (Vite proxies `/api` to the backend) |
+| API | [http://127.0.0.1:8000](http://127.0.0.1:8000) |
+| Interactive API docs | [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) |
 
-## Configuration
+### Configuration
 
-Environment variables are loaded from `backend/.env` when the API starts (`python-dotenv` in `main.py`).
+`backend/.env` is loaded when the API starts. [`backend/.env.example`](backend/.env.example) lists every variable.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `JWT_SECRET` | Yes | Secret key used to sign access tokens (use a long random string) |
-| `DATABASE_PATH` | No | Absolute path of the SQLite file (default: `<repo>/data/parsel.db`) |
-| `JWT_EXPIRE_MINUTES` | No | Access token lifetime in minutes (default: `10`) |
-| `ENV` | No | Set to `production` to disable `/docs`, `/redoc`, and `/openapi.json` |
-| `GROQ_API_KEY` | For chat | Groq API key for the chat assistant and Overview insight |
-| `GROQ_MODEL` | No | Groq model id (default: `openai/gpt-oss-120b`) |
-| `CORS_ORIGINS` | No | Comma-separated allowed frontend origins (default includes `http://localhost:5173` and `http://127.0.0.1:5173`) |
+| `JWT_SECRET` | Yes | Signs access tokens. Use a long random string |
+| `GROQ_API_KEY` | For AI | Parsel AI and the dashboard insight |
+| `GROQ_MODEL` | No | Groq model id (default `openai/gpt-oss-120b`) |
+| `DATABASE_PATH` | No | Absolute path of the SQLite file (default `<repo>/data/parsel.db`) |
+| `JWT_EXPIRE_MINUTES` | No | Access token lifetime (default `10`; active sessions refresh themselves) |
+| `ENV` | No | `production` turns off `/docs`, `/redoc` and `/openapi.json` |
+| `CORS_ORIGINS` | No | Comma-separated frontend origins (default `http://localhost:5173` and `http://127.0.0.1:5173`) |
+| `LOG_LEVEL` | No | Python log level (default `INFO`) |
 
-Copy [`backend/.env.example`](backend/.env.example) to `backend/.env` and fill it in. Minimal example:
+If `DATABASE_URL` still points at PostgreSQL from an old install, the API refuses to start and says how to [move your data](migrations/README.md#moving-from-postgres).
 
-```env
-JWT_SECRET=replace-with-a-long-random-string
-GROQ_API_KEY=your_groq_key_here
+### Tests
+
+```cmd
+venv\Scripts\activate.bat
+cd backend
+python -m pytest -q
 ```
 
-`DATABASE_URL` and `CHAT_DATABASE_URL` are gone. If `DATABASE_URL` still points at PostgreSQL, the API refuses to start and says how to [move your data](migrations/README.md#moving-from-postgres).
+Use `python -m pytest`, not bare `pytest`: it puts `backend` on the import path. Tests run against a throwaway SQLite file created for each run, with every migration applied from scratch, and never touch `data/parsel.db`. Some route tests mock the services and the LLM; the database, import, category, dashboard and chat-sandbox tests use the real test database.
 
-## Category suggestions
+Real bank statements hold personal data, so `.gitignore` keeps `backend/tests/fixtures/statements/` and `backend/tests/test_statement_fixtures.py` out of git. Put local tests against your own statements there.
 
-Statement imports (SBI, Kotak, Slice, HDFC) arrive with a blank category. The preview pre-fills it from what you have already saved, and you still review and edit every row before saving. Nothing is stored until you commit; CSV imports are unchanged.
+### Build
 
-1. **Merchant name:** the bank text (`UPI/DR/4123/SWIGGY/YESB/swiggy@ybl`) is reduced to its merchant words (`SWIGGY`).
-2. **History:** your saved transactions are read live. If one category covers at least 60% of past transactions for that merchant, it is filled in. Merchants with no history, or a split history, stay blank.
-
-The review table shows a single note under the row counts when any category was filled this way; editing a category removes it from that count. Committing an import or fixing a category in the ledger improves the next import automatically; there is nothing to run or schedule, and no AI service is involved.
-
-## Database
-
-SQLite, one file: `data/parsel.db` (gitignored). Schema SQL lives in [`migrations/`](migrations/) and is applied automatically at startup: pending `NNN_*.sql` files run in order, each in its own transaction, with a backup of the file taken first. The chat assistant queries through a separate read-only connection that may only `SELECT` from `transactions`.
-
-See [`migrations/README.md`](migrations/README.md) for adding a migration, [backups](migrations/README.md#backups), restores, and [moving from PostgreSQL](migrations/README.md#moving-from-postgres).
-
-Allowed `payment_method` values are enforced by the API and match `backend/tracker/constants.py`. Banks come from each user's profile (`user_banks`): the catalog names (SBI, Kotak, Slice, HDFC) match case-insensitively, and custom names may be up to 40 characters without `/` or `\`. Statement import still supports only the catalog banks; custom banks use the CSV template or manual entry. New transactions and imports must use one of the user's active profile banks.
-
-Categories are system defaults from `constants.py` plus up to 10 custom labels, with monthly budgets and up to 8 dashboard picks, all stored in each user's preferences (no categories table). Income, transfers, investments, refunds and Money Lent can't hold a budget. CSV export/import columns include `bank`; a per-row CSV `bank` overrides the form-selected bank when present.
-
-## Auth
-
-- `POST /auth/register` — `{ username, email, password }` (username 3–32: letters/numbers/`_`; password min 8); returns a JWT.
-- `POST /auth/login` — `{ login, password }` where `login` is username or email; returns a JWT.
-- `POST /auth/refresh` — requires a still-valid Bearer token; returns a fresh JWT (extends the session).
-- `GET` / `PATCH /auth/me` — profile and preferences (name, theme); `POST /auth/change-password`.
-- All other routes (banks, categories, transactions, dashboard, config, chat) require `Authorization: Bearer <token>`.
-- Each user only sees and mutates their own transactions.
-
-## UI routes
-
-| Path | Page |
-|---|---|
-| `/` | Landing page |
-| `/login` | Sign in |
-| `/register` | Create account |
-| `/setup/banks` → `/setup/import` → `/setup/categories` → `/setup/budgets` | Guided setup; a user with no banks is sent to `/setup/banks` |
-| `/overview` | Dashboard |
-| `/ledger/search` | Transaction search and management |
-| `/ledger/add` | Import Data: add or import transactions (CSV or bank statement) |
-| `/chat` | Parsel AI |
-| `/settings` | Profile, appearance, password, banks, categories and budgets |
-
-## API documentation
-
-- **Interactive docs** — [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) (OpenAPI / Swagger UI)
-- **Architecture and route boundaries** — [ARCHITECTURE.md](ARCHITECTURE.md)
-
-## Production build
-
-Parsel is meant to run on your own machine with the start scripts above. To check the frontend compiles (`tsc -b` plus a Vite build into `frontend/dist`):
+Parsel is meant to run with the start scripts. To check the frontend compiles (`tsc -b` plus a Vite build into `frontend/dist`):
 
 ```cmd
 cd frontend
 npm run build
 ```
 
-If you ever serve `frontend/dist` yourself, proxy `/api` to the backend the way Vite does in development, or set `VITE_API_BASE_URL` at build time.
-
-## Testing
-
-With the virtual environment activated:
-
-```cmd
-cd backend
-python -m pytest -q
-```
-
-Use `python -m pytest`, not bare `pytest`: it puts `backend` on the import path.
-
-Tests run against a throwaway SQLite file created per test run (it never touches `data/parsel.db`). Most tests mock the database and the LLM; the real-DB tests ([`test_database.py`](backend/tests/test_database.py), [`test_dashboard_overview.py`](backend/tests/test_dashboard_overview.py), [`test_category_suggest.py`](backend/tests/test_category_suggest.py), [`test_chat_agent_role.py`](backend/tests/test_chat_agent_role.py)) always run. `test_chat_agent_role.py` checks that the chat agent can read `transactions` but cannot write, read `users`, or use `PRAGMA` / `ATTACH`.
-
-## Further reading
-
-- [ARCHITECTURE.md](ARCHITECTURE.md) — backend/frontend layout, runtime flow, and API boundaries
+If you serve `frontend/dist` yourself, proxy `/api` to the backend the way Vite does in development, or set `VITE_API_BASE_URL` at build time.
