@@ -1,4 +1,4 @@
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
@@ -15,6 +15,7 @@ export function BankPicker({
   otherName,
   onChange,
   disabled,
+  nameError,
 }: {
   id: string;
   available: string[];
@@ -22,6 +23,7 @@ export function BankPicker({
   otherName: string;
   onChange: (patch: { bank?: string; other_name?: string }) => void;
   disabled: boolean;
+  nameError?: string;
 }): JSX.Element {
   return (
     <>
@@ -47,7 +49,7 @@ export function BankPicker({
         </FieldDescription>
       </Field>
       {bank === OTHER_BANK ? (
-        <Field>
+        <Field data-invalid={nameError ? true : undefined}>
           <FieldLabel htmlFor={`${id}-other`}>Bank name</FieldLabel>
           <Input
             id={`${id}-other`}
@@ -57,7 +59,14 @@ export function BankPicker({
             autoComplete="off"
             disabled={disabled}
             autoFocus
+            aria-invalid={nameError ? true : undefined}
+            aria-describedby={nameError ? `${id}-other-error` : undefined}
           />
+          {nameError ? (
+            <FieldError id={`${id}-other-error`} className="text-xs">
+              {nameError}
+            </FieldError>
+          ) : null}
         </Field>
       ) : null}
     </>

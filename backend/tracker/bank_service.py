@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
@@ -58,9 +58,13 @@ def parse_opening_month(raw: object) -> date:
         month = int(month_s)
         if month < 1 or month > 12:
             raise ValueError
-        return date(year, month, 1)
+        opening = date(year, month, 1)
     except (TypeError, ValueError) as exc:
         raise ValueError("Opening month must be YYYY-MM.") from exc
+    # One day of margin: on the 1st, a user ahead of the server's timezone (IST vs UTC) is already in the new month.
+    if opening > (date.today() + timedelta(days=1)).replace(day=1):
+        raise ValueError("Opening month can't be in the future.")
+    return opening
 
 
 def validate_opening_balance(raw: object) -> Decimal:

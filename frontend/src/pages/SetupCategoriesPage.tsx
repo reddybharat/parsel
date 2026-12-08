@@ -18,7 +18,7 @@ export function SetupCategoriesPage(): JSX.Element {
   return (
     <SetupLayout
       title="Your categories"
-      description="Every transaction gets one category. These are included. Add your own for anything they don't cover."
+      description="Add your own next to the built-in ones. You can change them later in Settings."
       columnClassName="max-w-3xl"
       hint="You can add or rename categories later in Settings."
       actions={

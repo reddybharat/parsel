@@ -16,6 +16,7 @@ import type { Category } from "@/lib/types";
 export const MAX_MONTHLY_BUDGET = 10_000_000;
 const AMOUNT_ERROR = "Enter an amount above ₹0.";
 const AMOUNT_TOO_HIGH_ERROR = "Enter at most ₹1,00,00,000.";
+const DASH_HINT = `Ticked budgets show as cards on your Overview dashboard, up to ${MAX_CARDS}. We tick the first ${MAX_CARDS} you set.`;
 const columnHeadClass = "text-[11px] font-semibold uppercase tracking-[0.06em] text-parsel-muted";
 /** How long refilled amounts take to count to their new value. */
 const AMOUNT_TWEEN_MS = 320;
@@ -29,6 +30,20 @@ function inputId(name: string): string {
   return `budget-${encodeURIComponent(name)}`;
 }
 
+/** The row error for a typed amount; blank is valid (it clears the budget). */
+function amountError(text: string): string | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value <= 0) return AMOUNT_ERROR;
+  if (value > MAX_MONTHLY_BUDGET) return AMOUNT_TOO_HIGH_ERROR;
+  return null;
+}
+
+function isSetAmount(text: string): boolean {
+  return text.trim() !== "" && amountError(text) === null;
+}
+
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return a.size === b.size && [...a].every((name) => b.has(name));
 }
@@ -39,6 +54,8 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
  * `saveBarTarget` moves the status + submit into a host's footer (the setup flow), where
  * `idleHint` explains why Save is disabled before anything is entered.
  * `countFrom` (with `initialLimits`) makes each refilled amount count from its old value and blink.
+ * A row that gets an amount is ticked for the dashboard while fewer than MAX_CARDS are, unless
+ * the user unticked it; `initialLimits` count as set, in list order.
  */
 export function CategoryLimits({
   categories,
@@ -62,6 +79,13 @@ export function CategoryLimits({
   countFrom?: Record<string, number>;
 }): JSX.Element {
   const formId = useId();
+  const budgetable = categories
+    .filter((item) => item.budgetable)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const notBudgeted = categories.filter((item) => !item.budgetable);
+  const savedPicks: ReadonlySet<string> = new Set(
+    budgetable.filter((item) => item.on_dashboard).map((item) => item.name),
+  );
   // Amounts that refill to a new value; they start at the old one and count over.
   const [moving] = useState<Array<[string, number, number]>>(() =>
     countFrom && !prefersReducedMotion()
@@ -91,15 +115,20 @@ export function CategoryLimits({
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
   }, [moving]);
-  const [picks, setPicks] = useState<ReadonlySet<string> | null>(null);
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  // null = the saved picks.
+  const [picks, setPicks] = useState<ReadonlySet<string> | null>(() => {
+    if (!initialLimits) return null;
+    const next = new Set(savedPicks);
+    for (const item of budgetable) {
+      if (next.size >= MAX_CARDS) break;
+      if (isSetAmount(String(initialLimits[item.name] ?? ""))) next.add(item.name);
+    }
+    return next;
+  });
+  // Rows the user unticked by hand; auto-ticking leaves them alone.
+  const [manualOff, setManualOff] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const budgetable = categories
-    .filter((item) => item.budgetable)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const notBudgeted = categories.filter((item) => !item.budgetable);
 
   const savedText = (item: Category): string =>
     item.monthly_limit === null ? "" : String(item.monthly_limit);
@@ -109,67 +138,71 @@ export function CategoryLimits({
     return (text === "" ? null : Number(text)) !== item.monthly_limit;
   };
 
-  const savedPicks: ReadonlySet<string> = new Set(
-    budgetable.filter((item) => item.on_dashboard).map((item) => item.name),
-  );
   const activePicks = picks ?? savedPicks;
-  const pickedCount = budgetable.filter(
-    (item) => activePicks.has(item.name) && amountText(item).trim() !== "",
-  ).length;
+  const isPicked = (item: Category): boolean => activePicks.has(item.name) && isSetAmount(amountText(item));
+  const pickedCount = budgetable.filter(isPicked).length;
   const atMax = pickedCount >= MAX_CARDS;
   const dirtyRows = budgetable.filter(isDirty);
+  const rowErrors: Record<string, string> = {};
+  for (const item of dirtyRows) {
+    const message = amountError(amountText(item));
+    if (message) rowErrors[item.name] = message;
+  }
+  const invalidRows = Object.keys(rowErrors);
   const picksChanged = picks !== null && !sameSet(picks, savedPicks);
+  // A row whose amount also changed already counts once.
   const pickChanges = picksChanged
-    ? budgetable.filter((item) => picks.has(item.name) !== savedPicks.has(item.name)).length
+    ? budgetable.filter((item) => picks.has(item.name) !== savedPicks.has(item.name) && !isDirty(item)).length
     : 0;
   const changeCount = dirtyRows.length + pickChanges;
 
   function setAmount(item: Category, value: string): void {
     setDrafts((prev) => ({ ...prev, [item.name]: value }));
-    setRowErrors((prev) => {
-      const next = { ...prev };
-      delete next[item.name];
-      return next;
-    });
     setError(null);
-    if (value.trim() === "" && activePicks.has(item.name)) {
+    const set = isSetAmount(value);
+    if (!set && activePicks.has(item.name)) {
       const next = new Set(activePicks);
       next.delete(item.name);
       setPicks(next);
+    } else if (
+      set &&
+      !isSetAmount(amountText(item)) &&
+      !activePicks.has(item.name) &&
+      !manualOff.has(item.name) &&
+      !atMax
+    ) {
+      setPicks(new Set(activePicks).add(item.name));
     }
   }
 
   function setPicked(item: Category, checked: boolean): void {
     const next = new Set(activePicks);
-    if (checked) next.add(item.name);
-    else next.delete(item.name);
+    const off = new Set(manualOff);
+    if (checked) {
+      next.add(item.name);
+      off.delete(item.name);
+    } else {
+      next.delete(item.name);
+      off.add(item.name);
+    }
     setPicks(next);
+    setManualOff(off);
     setError(null);
   }
 
   async function handleSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
-    const limits: Record<string, number | null> = {};
-    const errors: Record<string, string> = {};
-    for (const item of dirtyRows) {
-      const text = amountText(item).trim();
-      const value = text === "" ? null : Number(text);
-      if (value !== null && (!Number.isFinite(value) || value <= 0)) errors[item.name] = AMOUNT_ERROR;
-      else if (value !== null && value > MAX_MONTHLY_BUDGET) errors[item.name] = AMOUNT_TOO_HIGH_ERROR;
-      else limits[item.name] = value;
-    }
-    setRowErrors(errors);
-    const invalid = Object.keys(errors);
-    if (invalid.length > 0) {
-      setError(null);
-      document.getElementById(inputId(invalid[0]))?.focus();
+    if (invalidRows.length > 0) {
+      document.getElementById(inputId(invalidRows[0]))?.focus();
       return;
     }
-    const dashboard = picksChanged
-      ? budgetable
-          .filter((item) => picks.has(item.name) && amountText(item).trim() !== "")
-          .map((item) => item.name)
-      : null;
+    const limits: Record<string, number | null> = Object.fromEntries(
+      dirtyRows.map((item) => {
+        const text = amountText(item).trim();
+        return [item.name, text === "" ? null : Number(text)];
+      }),
+    );
+    const dashboard = picksChanged ? budgetable.filter(isPicked).map((item) => item.name) : null;
     setBusy(true);
     setError(null);
     try {
@@ -178,6 +211,7 @@ export function CategoryLimits({
       void invalidateDashboardOverview();
       setDrafts({});
       setPicks(null);
+      setManualOff(new Set());
       onSaved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save budgets.");
@@ -202,8 +236,8 @@ export function CategoryLimits({
           <span role="alert" className="text-destructive">
             {error}
           </span>
-        ) : Object.keys(rowErrors).length > 0 ? (
-          <span className="text-destructive">Fix the highlighted amounts. Nothing was saved.</span>
+        ) : invalidRows.length > 0 ? (
+          <span className="text-destructive">Fix the highlighted amounts.</span>
         ) : changeCount > 0 ? (
           <span className="text-parsel-muted">
             <span key={changeCount} className="count-pop inline-block font-semibold text-parsel-text">
@@ -219,9 +253,9 @@ export function CategoryLimits({
         type="submit"
         form={formId}
         className={cn("max-sm:h-11", saveBarTarget ? "max-sm:flex-1" : "max-sm:w-full")}
-        disabled={changeCount === 0}
+        disabled={changeCount === 0 || invalidRows.length > 0}
         busy={busy}
-        aria-describedby={disabledReason ? `${formId}-status` : undefined}
+        aria-describedby={disabledReason || invalidRows.length > 0 ? `${formId}-status` : undefined}
       >
         {busy ? "Saving…" : submitLabel}
       </Button>
@@ -250,27 +284,22 @@ export function CategoryLimits({
 
   return (
     <form id={formId} onSubmit={(e) => void handleSubmit(e)} noValidate>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.06em]">Monthly budgets</h3>
-        <p className="text-xs text-parsel-muted" aria-live="polite">
-          {pickedCount === 0 ? (
-            <>
-              <span className="font-semibold text-parsel-text">Auto · top spending</span> · Pick up to{" "}
-              {MAX_CARDS} to choose yourself
-            </>
-          ) : (
-            <>
-              <span className={cn("tabular-nums", atMax && "font-semibold text-parsel-text")}>
-                {pickedCount} / {MAX_CARDS}
-              </span>{" "}
-              on dashboard
-            </>
-          )}
-          {" · "}
-          {/* Also the accessible description of every disabled pick box. */}
-          <span id={`${formId}-pick-hint`}>
-            {atMax ? `The dashboard shows up to ${MAX_CARDS}. Uncheck one to pick another.` : "Set an amount to pin"}
-          </span>
+      <div className="grid gap-1 py-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3 className="text-xs font-semibold uppercase tracking-[0.06em]">Monthly budgets</h3>
+          <p className="text-xs text-parsel-muted" aria-live="polite">
+            <span className="font-semibold tabular-nums text-parsel-text">
+              {pickedCount} / {MAX_CARDS}
+            </span>{" "}
+            on dashboard
+          </p>
+        </div>
+        {/* Also the accessible description of every pick box. */}
+        <p id={`${formId}-pick-hint`} className="text-xs text-parsel-muted">
+          {DASH_HINT}
+          {atMax
+            ? ` All ${MAX_CARDS} are taken, so untick one to pick a different budget.`
+            : " Untick any you'd rather leave off."}
         </p>
       </div>
 
@@ -280,9 +309,8 @@ export function CategoryLimits({
             {columnHead(index > 0 ? "hidden lg:flex" : undefined)}
             {rows.map((item) => {
               const text = amountText(item);
-              const hasAmount = text.trim() !== "";
-              const picked = activePicks.has(item.name) && hasAmount;
-              const pickBlocked = !hasAmount || (atMax && !picked);
+              const picked = isPicked(item);
+              const pickBlocked = !isSetAmount(text) || (atMax && !picked);
               const rowError = rowErrors[item.name];
               const id = inputId(item.name);
               // Only edits to an existing budget are flagged; fresh amounts (Step 4 suggestions) stay plain.
@@ -311,7 +339,7 @@ export function CategoryLimits({
                         disabled={busy || pickBlocked}
                         onCheckedChange={(checked) => setPicked(item, checked === true)}
                         aria-label={`Show ${item.name} on dashboard`}
-                        aria-describedby={pickBlocked ? `${formId}-pick-hint` : undefined}
+                        aria-describedby={`${formId}-pick-hint`}
                       />
                     </label>
                     <div className="relative w-28 sm:w-36">

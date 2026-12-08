@@ -1,6 +1,6 @@
 """Tests for per-user bank profile helpers."""
 
-from datetime import date
+from datetime import date, timedelta
 import uuid
 from unittest.mock import AsyncMock, patch
 
@@ -43,6 +43,15 @@ def test_parse_opening_month_normalizes_to_first():
         bank_service.parse_opening_month("2026-13")
     with pytest.raises(ValueError, match="opening month"):
         bank_service.parse_opening_month("")
+
+
+def test_parse_opening_month_rejects_future_months():
+    # The latest month allowed is tomorrow's (a one-day margin for clients ahead of the server).
+    latest = (date.today() + timedelta(days=1)).replace(day=1)
+    following = (latest + timedelta(days=32)).replace(day=1)
+    assert bank_service.parse_opening_month(latest.strftime("%Y-%m")) == latest
+    with pytest.raises(ValueError, match="future"):
+        bank_service.parse_opening_month(following.strftime("%Y-%m"))
 
 
 def test_validate_opening_balance_allows_zero_rejects_negative():

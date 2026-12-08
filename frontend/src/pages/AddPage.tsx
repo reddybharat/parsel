@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Plus, Upload } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -142,6 +143,8 @@ function ImportDone({
 
 // shortcut: matches the BankStatementPasswordError messages; switch to an error code if the preview API grows one.
 const LOCKED_FILE_ERROR = /password/i;
+/** File types that can be password-locked; the rest of `accept=".csv,.xlsx,.pdf"` never are. */
+const LOCKABLE_FILE = /\.(pdf|xlsx)$/i;
 
 /**
  * `onImported` fires after rows are saved and `onReviewRowsChange` reports the review rows, so a
@@ -177,7 +180,6 @@ export function AddPage({
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const importBank = pickedBank || (banks.length === 1 ? banks[0] : "");
   const [filePassword, setFilePassword] = useState("");
-  const [fileLocked, setFileLocked] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Lets the stable row callbacks below read the latest rows without re-creating themselves.
@@ -213,6 +215,7 @@ export function AddPage({
     }
     setPendingFile(next);
     setFileName(next.name);
+    setFilePassword("");
   }
 
   function onStartFileImport() {
@@ -294,9 +297,12 @@ export function AddPage({
         password: filePassword,
       });
       if (result.file_errors.length) {
-        if (result.file_errors.some((message) => LOCKED_FILE_ERROR.test(message))) setFileLocked(true);
         setReviewRows([]);
-        setBulkStep("idle");
+        // Synchronous so the password box is enabled before it takes focus.
+        flushSync(() => setBulkStep("idle"));
+        if (result.file_errors.some((message) => LOCKED_FILE_ERROR.test(message))) {
+          document.getElementById("file-password")?.focus();
+        }
         setBulkFeedback({
           variant: "error",
           title: "Could not read file",
@@ -558,7 +564,7 @@ export function AddPage({
                         {!importBank
                           ? "Select a bank above to continue."
                           : setup
-                            ? "Upload a statement, or type rows by hand."
+                            ? "Upload a statement, then check each row before saving."
                             : "Pick one path — type manually, or upload a file."}
                       </p>
                     </div>
@@ -593,7 +599,7 @@ export function AddPage({
                         </Button>
                       </div>
 
-                      {setup && !fileLocked ? null : (
+                      {setup && !LOCKABLE_FILE.test(fileName ?? "") ? null : (
                       <div className="mb-3 max-w-xs">
                         <label
                           htmlFor="file-password"
@@ -609,7 +615,6 @@ export function AddPage({
                           onChange={(e) => setFilePassword(e.target.value)}
                           disabled={busyBulk || !importBank}
                           placeholder="Optional"
-                          autoFocus={setup}
                         />
                       </div>
                       )}
@@ -728,7 +733,7 @@ export function AddPage({
                       <p className="mt-1 text-xs text-parsel-muted">
                         {readyCount === 0
                           ? "Set a category on each row (required). Red fields need a fix before you can import."
-                          : `${readyCount} row${readyCount === 1 ? "" : "s"} ready — select what to keep, then import.`}
+                          : `${readyCount} row${readyCount === 1 ? "" : "s"} ready. Select what to keep, then import.`}
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">

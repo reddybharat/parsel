@@ -384,7 +384,9 @@ async def test_preview_password_required_error():
     assert preview.file_errors == ["Password required to open this file."]
 
 
-def _make_text_pdf(lines: list[str], password: str | None = None) -> bytes:
+def _make_text_pdf(
+    lines: list[str], password: str | None = None, owner_password: str | None = None
+) -> bytes:
     """Minimal Helvetica PDF for parser/password tests (no third-party writer)."""
     from io import BytesIO
 
@@ -433,18 +435,18 @@ def _make_text_pdf(lines: list[str], password: str | None = None) -> bytes:
         f"startxref\n{xref_pos}\n%%EOF\n".encode("ascii")
     )
     data = b"".join(pieces)
-    if not password:
+    if not password and not owner_password:
         return data
     reader = PdfReader(BytesIO(data))
     writer = PdfWriter()
     writer.append(reader)
-    writer.encrypt(password)
+    writer.encrypt(user_password=password or "", owner_password=owner_password)
     buf = BytesIO()
     writer.write(buf)
     return buf.getvalue()
 
 
-def _slice_pdf_bytes(password: str | None = None) -> bytes:
+def _slice_pdf_bytes(password: str | None = None, owner_password: str | None = None) -> bytes:
     return _make_text_pdf(
         [
             "01 Jul '26 - 31 Jul '26",
@@ -457,6 +459,7 @@ def _slice_pdf_bytes(password: str | None = None) -> bytes:
             "Need help? Contact our support team",
         ],
         password=password,
+        owner_password=owner_password,
     )
 
 
@@ -640,6 +643,36 @@ async def test_preview_slice_pdf():
     assert any(issue.field == "category" for issue in preview.rows[0].issues)
     assert not any(issue.field == "category" for issue in preview.rows[1].issues)
     assert preview.rows[1].is_ready is True
+
+
+async def test_preview_pdf_with_owner_password_only_needs_no_password():
+    # Encrypted (is_encrypted is True) but opens with an empty user password.
+    with patch(
+        "tracker.services.known_category_map",
+        new=AsyncMock(return_value={}),
+    ), patch(
+        "tracker.services.list_missing_category_names",
+        new=AsyncMock(return_value=[]),
+    ):
+        preview = await preview_transactions_import(
+            _slice_pdf_bytes(owner_password="x"),
+            user_id=ALICE_ID,
+            bank="Slice",
+            filename="slice.pdf",
+        )
+    assert preview.file_errors == []
+    assert len(preview.rows) == 3
+
+
+async def test_preview_pdf_with_user_password_still_requires_it():
+    preview = await preview_transactions_import(
+        _slice_pdf_bytes(password="secret"),
+        user_id=ALICE_ID,
+        bank="Slice",
+        filename="slice.pdf",
+    )
+    assert preview.rows == []
+    assert preview.file_errors == ["Password required to open this file."]
 
 
 async def test_preview_kotak_pdf():
