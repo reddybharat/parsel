@@ -24,7 +24,7 @@ Scripts for non-developers live in `run-parsel/<os>/` (`windows`, `macos`, `linu
 - `backend/tracker/`: transactions, dashboard services, constants, schemas, routers (scoped by `user_id`).
 - `backend/tracker/bank_service.py`: profile banks (`user_banks`: name, opening balance, opening month, active flag). One name check: catalog names match case-insensitively, custom names up to 40 chars without `/` or `\`; stored spelling is the profile's.
 - `backend/tracker/insight_service.py`: insight of the month (SQL facts, LLM phrasing, template fallback, cache in `monthly_insights`).
-- `backend/tracker/bank_import/`: bank statement readers used by transaction import preview: Excel/CSV via column headers (`sbi.py`, `columns.py`), PDF from any bank via `statement.py`, all checked against the running balance.
+- `backend/tracker/bank_import/`: one statement reader for every bank, used by the import preview. `columns.py` holds the header synonyms (fuzzy-matched), opening-balance labels, end-of-table markers and default categories; `sbi.py` (despite its name, generic) decrypts password-protected `.xlsx`, reads Excel cells and CSV rows and maps them through the header row; `statement.py` reads PDFs from pypdf layout text and reconciles every format's rows, oldest- or newest-first, against the running balance (`reconciled_row_count` of `checkable_row_count`); `pdf_common.py` has PDF text extraction, dates and money parsing.
 - `backend/tracker/category_service.py`: system + custom categories, monthly budgets and dashboard picks (all in `users.preferences`); also owns statement category suggestions (`suggest_categories`): exact merchant-key match against the user's own ledger; no match or a failed lookup leaves the category blank.
 - `backend/chat/`: chat agent graph and chat API routes (thread + SQL scoped to user); schema/prompt include `bank`.
 - `backend/tests/`: backend tests.
@@ -55,19 +55,35 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
 - `frontend/src/pages/ChatPage.tsx`: Parsel AI chat UI with invoke/resume/exit flow.
 - `frontend/src/api/`: fetch wrappers for API calls (Bearer token attached in `client.ts`).
 
+### UI routes
+
+| Path | Page |
+|---|---|
+| `/` | Landing page |
+| `/login`, `/register` | Sign in, create account |
+| `/setup/banks` → `/setup/import` → `/setup/categories` → `/setup/budgets` | Guided setup; a user with no banks is sent to `/setup/banks` |
+| `/overview` | Dashboard |
+| `/ledger/search` | Ledger: search and manage transactions |
+| `/ledger/add` | Import Data: add a transaction or import a statement |
+| `/chat` | Parsel AI |
+| `/settings` | Profile, appearance, password, banks, categories and budgets |
+
 ## API boundaries
 
 - Auth
-  - `/auth/register`, `/auth/login` (public)
+  - `/auth/register` (public) — `{ username, email, password }`; username 3–32 letters, numbers or `_`, password at least 8 characters; returns a JWT
+  - `/auth/login` (public) — `{ login, password }`, where `login` is the username or email; returns a JWT
   - `/auth/refresh`, `/auth/me` (GET/PATCH: profile, preferences such as theme), `/auth/change-password` (Bearer JWT)
 - Tracker (Bearer JWT required; data scoped to current user)
   - `/config/tracker` — categories, payment methods, the user's active banks, bank catalog
   - `/banks` — list (active + inactive), add, `PATCH /banks/{bank}` (balance, opening month, active); `/banks/setup` returns the catalog, profile banks and banks found on existing transactions but not yet added
   - `/categories` — list, add, rename (`PATCH`), delete; `PUT /categories/limits` saves many budgets and the dashboard picks (max 8) in one all-or-nothing write
-  - `/transactions/*` — CRUD, search, CSV export, import preview/commit (CSV + statements)
+  - `/transactions` — create, `PATCH`/`DELETE /transactions/{id}`, `GET /transactions/search`, `GET /transactions/export` (CSV)
+  - `POST /transactions/import/preview` — reads an Excel, CSV or PDF statement (optional file password) into rows for review, with suggested categories and the balance match counts; saves nothing. `POST /transactions/import/reviewed` saves the rows the user kept
   - `/dashboard/overview` — optional `banks=` filter; returns `active_banks`, per-category `prev_spend`/`txn_count` and per-bank `freshness`
   - `/dashboard/insight?month=YYYY-MM` — insight of the month. Facts come from SQL, the LLM (same model as Chat) only phrases them, and numbers it invents are rejected in favour of a template sentence. Cached per user and month in `monthly_insights`; the cache is reused until the month's transactions change. Separate from the overview so the LLM never slows the dashboard
   - `PUT /categories/{name}/limit` — one monthly category limit, stored in `users.preferences.category_limits` (no table)
+- Every route except register and login needs `Authorization: Bearer <token>`, and each user only sees and changes their own data.
 - Chat (Bearer JWT required; threads and SQL scoped to current user)
   - `/chat/invoke`
   - `/chat/resume`
