@@ -365,6 +365,10 @@ class ImportPreviewResponse(BaseModel):
     valid_row_count: int = 0
     duplicate_row_count: int = 0
     errors: list[str] = Field(default_factory=list)
+    # Rows that match the statement's running balance, out of those that can be checked.
+    # None when the path doesn't check the balance (the old per-bank PDF parsers).
+    reconciled_row_count: Optional[int] = None
+    checkable_row_count: Optional[int] = None
 
 
 class ReviewedImportRow(BaseModel):

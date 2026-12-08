@@ -592,7 +592,7 @@ const PROOF_BANDS: Array<{ id: string; title: string; body: string; aside: React
     body: "Drop a bank statement or a CSV. Every row waits for your review before it's saved.",
     aside: (
       <ul className="mt-[22px] grid gap-2 text-[13px]">
-        {["SBI Excel and PDF, Kotak, Slice and HDFC PDF", "CSV template for everything else"].map((point) => (
+        {["Excel and CSV statements from any bank", "PDF from SBI, Kotak, Slice and HDFC"].map((point) => (
           <li key={point} className="flex gap-2.5 before:mt-[7px] before:size-1.5 before:shrink-0 before:bg-parsel-primary">
             {point}
           </li>

@@ -112,7 +112,7 @@ def _to_iso_date(value: object) -> str:
     for sep in ("/", "-", "."):
         if sep not in text:
             continue
-        parts = text.split(sep)
+        parts = text.split(" ", 1)[0].split(sep)  # drop a time after the date (Kotak CSV)
         if len(parts) != 3:
             continue
         try:
@@ -208,6 +208,7 @@ def map_statement_cells(cells: Sequence[Sequence[object]]) -> ReconciledStatemen
             continue
         if "amount" in colmap:
             amount, marker = _cell_money(cell(row, "amount"))
+            marker = _cell_text(cell(row, "direction")).lower().rstrip(".") or marker
             is_debit = {"dr": True, "cr": False}.get(marker)
         else:
             debit = _cell_money(cell(row, "debit"))[0] or Decimal(0)
@@ -218,6 +219,9 @@ def map_statement_cells(cells: Sequence[Sequence[object]]) -> ReconciledStatemen
             amount, is_debit = (debit, True) if debit else (credit, False)
         if not amount:
             continue
+        balance = _cell_balance(cell(row, "balance"))
+        if balance is not None and _cell_text(cell(row, "balance_sign")).lower().rstrip(".") == "dr":
+            balance = -balance
         lines.append(
             StatementLine(
                 source_row=row_idx + 1,
@@ -225,7 +229,7 @@ def map_statement_cells(cells: Sequence[Sequence[object]]) -> ReconciledStatemen
                 description=_cell_text(cell(row, "description")),
                 amount=amount,
                 is_debit=is_debit,
-                balance=_cell_balance(cell(row, "balance")),
+                balance=balance,
             )
         )
     return reconcile(lines, _find_opening_balance(cells))

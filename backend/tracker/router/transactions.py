@@ -25,10 +25,8 @@ from tracker.schemas import (
 from tracker.services import (
     export_transactions_csv,
     import_reviewed_transactions,
-    import_transactions_from_csv,
     preview_transactions_import,
     transaction_text_search,
-    transactions_csv_template,
 )
 
 logger = get_logger(__name__)
@@ -255,50 +253,6 @@ async def import_reviewed_transactions_endpoint(
         len(result.created_categories),
     )
     return result
-
-
-@router.post("/import")
-async def import_transactions(
-    file: UploadFile = File(...),
-    bank: str = Form(...),
-    create_missing_categories: bool = Form(False),
-    current_user: User = Depends(get_current_user),
-) -> dict:
-    t0 = time.perf_counter()
-    content = await file.read()
-    inserted, errors, created_categories = await import_transactions_from_csv(
-        content,
-        user_id=current_user.id,
-        bank=bank,
-        create_missing_categories=create_missing_categories,
-    )
-    elapsed_ms = (time.perf_counter() - t0) * 1000
-    logger.info(
-        "import_transactions completed in %.1f ms (inserted=%d, errors=%d, created_categories=%d, bank=%s)",
-        elapsed_ms,
-        inserted,
-        len(errors),
-        len(created_categories),
-        bank,
-    )
-    return {
-        "inserted": inserted,
-        "errors": errors,
-        "created_categories": created_categories,
-    }
-
-
-@router.get("/import-template")
-async def import_template(
-    current_user: User = Depends(get_current_user),
-) -> Response:
-    del current_user  # auth gate only
-    csv_data = transactions_csv_template()
-    return Response(
-        content=csv_data,
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="transactions_import_template.csv"'},
-    )
 
 
 @router.post("", response_model=TransactionResponse)

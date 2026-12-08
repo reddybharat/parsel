@@ -33,8 +33,10 @@ from tracker.bank_import import (
     extract_sbi_pdf_rows,
     extract_slice_pdf_rows,
     map_statement_cells,
+    read_csv_rows,
     read_excel_cells,
 )
+from tracker.bank_import.statement import ReconciledStatement
 from tracker import bank_service
 from tracker.constants import (
     BANK_HDFC,
@@ -57,7 +59,7 @@ from tracker.schemas import (
     TransactionCreate,
 )
 
-# CSV column names (used for export, template, and import)
+# CSV column names (used for export)
 CSV_FIELDS = [
     "transaction_date",
     "category",
@@ -377,134 +379,6 @@ async def export_transactions_csv(
     return output.getvalue()
 
 
-def transactions_csv_template() -> str:
-    """Return CSV string with correct headers and example rows for import."""
-    output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=CSV_FIELDS)
-    writer.writeheader()
-    example_rows = [
-        {
-            "transaction_date": "2026-03-01",
-            "category": "Grocery",
-            "amount": "1250.50",
-            "is_debit": "true",
-            "description": "Weekly groceries",
-            "payment_method": "UPI",
-            "bank": "SBI",
-        },
-        {
-            "transaction_date": "2026-03-02",
-            "category": "Dining",
-            "amount": "450",
-            "is_debit": "true",
-            "description": "Lunch",
-            "payment_method": "Card",
-            "bank": "Kotak",
-        },
-        {
-            "transaction_date": "2026-03-03",
-            "category": "Transportation",
-            "amount": "320",
-            "is_debit": "false",
-            "description": "",
-            "payment_method": "Cash",
-            "bank": "Slice",
-        },
-    ]
-    for row in example_rows:
-        writer.writerow(row)
-    return output.getvalue()
-
-
-async def _parse_csv_rows_for_preview(
-    content: bytes,
-    *,
-    user_id: uuid.UUID,
-    bank: str,
-) -> tuple[list[ImportPreviewRow], list[str], list[str]]:
-    """
-    Parse CSV into preview rows with per-field issues.
-
-    Returns (preview_rows, file_errors, category_names_seen).
-    Category column is optional; blank category blocks ready until review.
-    """
-    try:
-        text_data = content.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return [], ["CSV file must be UTF-8 encoded."], []
-
-    reader = csv.DictReader(io.StringIO(text_data))
-
-    if reader.fieldnames is None:
-        return [], ["CSV file has no header row."], []
-
-    header_map = {name.lower(): name for name in reader.fieldnames}
-    required_cols = ["transaction_date", "amount"]
-    missing = [c for c in required_cols if c not in header_map]
-    if missing:
-        return (
-            [],
-            [
-                "Missing required column(s): "
-                + ", ".join(missing)
-                + ". Expected at least: transaction_date, amount."
-            ],
-            [],
-        )
-
-    known = await known_category_map(user_id)
-    preview_rows: list[ImportPreviewRow] = []
-    category_names: list[str] = []
-
-    for idx, row in enumerate(reader, start=2):
-        raw_date = (row.get(header_map["transaction_date"]) or "").strip()
-        raw_category = (
-            (row.get(header_map["category"]) or "").strip()
-            if "category" in header_map
-            else ""
-        )
-        raw_amount = (row.get(header_map["amount"]) or "").strip()
-        raw_description = (
-            (row.get(header_map.get("description", "")) or "").strip()
-            if "description" in header_map
-            else ""
-        )
-        raw_is_debit = (
-            (row.get(header_map["is_debit"]) or "").strip()
-            if "is_debit" in header_map
-            else "true"
-        )
-        raw_payment_method = (
-            (row.get(header_map["payment_method"]) or "").strip()
-            if "payment_method" in header_map
-            else ""
-        )
-        raw_bank = (
-            (row.get(header_map["bank"]) or "").strip()
-            if "bank" in header_map
-            else ""
-        )
-        row_bank = raw_bank or (bank or "").strip()
-
-        preview_row = _build_import_preview_row(
-            source_row=idx,
-            raw_date=raw_date,
-            raw_category=raw_category,
-            raw_amount=raw_amount,
-            raw_is_debit=raw_is_debit if "is_debit" in header_map else "true",
-            raw_description=raw_description,
-            raw_payment_method=raw_payment_method,
-            bank=row_bank,
-            known=known,
-            has_is_debit_column="is_debit" in header_map,
-        )
-        if preview_row.category.strip():
-            category_names.append(normalize_category_name(preview_row.category))
-        preview_rows.append(preview_row)
-
-    return preview_rows, [], category_names
-
-
 def _build_import_preview_row(
     *,
     source_row: int,
@@ -516,7 +390,6 @@ def _build_import_preview_row(
     raw_payment_method: str,
     bank: str,
     known: dict[str, str],
-    has_is_debit_column: bool = True,
     category_from_history: bool = False,
 ) -> ImportPreviewRow:
     issues: list[ImportFieldIssue] = []
@@ -618,28 +491,16 @@ def _build_import_preview_row(
                 )
             )
 
-    if has_is_debit_column:
-        try:
-            parsed_is_debit = _parse_is_debit(raw_is_debit)
-        except ValueError as exc:
-            issues.append(
-                ImportFieldIssue(
-                    field="is_debit",
-                    code="invalid_format",
-                    message=str(exc),
-                )
+    try:
+        parsed_is_debit = _parse_is_debit(raw_is_debit)
+    except ValueError as exc:
+        issues.append(
+            ImportFieldIssue(
+                field="is_debit",
+                code="invalid_format",
+                message=str(exc),
             )
-    else:
-        try:
-            parsed_is_debit = _parse_is_debit(raw_is_debit or "true")
-        except ValueError as exc:
-            issues.append(
-                ImportFieldIssue(
-                    field="is_debit",
-                    code="invalid_format",
-                    message=str(exc),
-                )
-            )
+        )
 
     if raw_payment_method:
         if raw_payment_method not in PAYMENT_METHODS:
@@ -727,7 +588,7 @@ def _build_import_preview_row(
         transaction_date=raw_date,
         category=raw_category,
         amount=raw_amount,
-        is_debit=raw_is_debit if has_is_debit_column else (raw_is_debit or "true"),
+        is_debit=raw_is_debit,
         bank=parsed_bank or (bank or "").strip(),
         description=raw_description or None,
         payment_method=raw_payment_method or None,
@@ -757,7 +618,6 @@ async def _preview_from_statement_rows(
             raw_payment_method="",
             bank=bank,
             known=known,
-            has_is_debit_column=True,
             category_from_history=row.source_row in suggestions,
         )
         for row in raw_rows
@@ -765,22 +625,24 @@ async def _preview_from_statement_rows(
     return preview_rows, [], []
 
 
-async def _parse_excel_rows_for_preview(
+async def _parse_cell_rows_for_preview(
     content: bytes,
     *,
+    kind: str,
     user_id: uuid.UUID,
     bank: str,
     password: Optional[str],
-) -> tuple[list[ImportPreviewRow], list[str], list[str]]:
+) -> tuple[list[ImportPreviewRow], list[str], list[str], Optional[ReconciledStatement]]:
+    """Excel or bank CSV statement, read through the shared column mapper."""
     try:
-        raw_rows = map_statement_cells(read_excel_cells(content, password=password)).rows
-    except BankStatementPasswordError as exc:
-        return [], [str(exc)], []
-    except BankStatementParseError as exc:
-        return [], [str(exc)], []
-    return await _preview_from_statement_rows(
-        raw_rows, user_id=user_id, bank=bank
+        cells = read_excel_cells(content, password=password) if kind == "xlsx" else read_csv_rows(content)
+        statement = map_statement_cells(cells)
+    except (BankStatementPasswordError, BankStatementParseError) as exc:
+        return [], [str(exc)], [], None
+    rows, errors, category_names = await _preview_from_statement_rows(
+        statement.rows, user_id=user_id, bank=bank
     )
+    return rows, errors, category_names, statement
 
 
 async def _parse_slice_pdf_rows_for_preview(
@@ -884,116 +746,6 @@ def _detect_import_kind(filename: Optional[str], content: bytes) -> str:
         return "xlsx"
     return "csv"
 
-async def _parse_csv_transaction_rows(
-    content: bytes,
-    *,
-    bank: str,
-) -> tuple[list[dict], list[str], list[str]]:
-    """
-    Parse CSV into validated row dicts (without DB category resolution).
-
-    Returns (parsed_rows, errors, category_names_seen).
-    parsed_rows use TransactionCreate-validated fields but category may not exist yet.
-    """
-    text_data = content.decode("utf-8-sig")
-    reader = csv.DictReader(io.StringIO(text_data))
-
-    if reader.fieldnames is None:
-        return [], ["CSV file has no header row."], []
-
-    header_map = {name.lower(): name for name in reader.fieldnames}
-    required_cols = ["transaction_date", "category", "amount"]
-    missing = [c for c in required_cols if c not in header_map]
-    if missing:
-        return (
-            [],
-            [
-                "Missing required column(s): "
-                + ", ".join(missing)
-                + ". Expected at least: transaction_date, category, amount."
-            ],
-            [],
-        )
-
-    errors: list[str] = []
-    rows: list[dict] = []
-    category_names: list[str] = []
-
-    for idx, row in enumerate(reader, start=2):
-        try:
-            raw_date = (row.get(header_map["transaction_date"]) or "").strip()
-            raw_category = (row.get(header_map["category"]) or "").strip()
-            raw_amount = (row.get(header_map["amount"]) or "").strip()
-            raw_description = (
-                row.get(header_map.get("description", ""))
-                if "description" in header_map
-                else None
-            )
-            raw_is_debit = (
-                (row.get(header_map["is_debit"]) or "").strip()
-                if "is_debit" in header_map
-                else ""
-            )
-            raw_payment_method = (
-                (row.get(header_map["payment_method"]) or "").strip()
-                if "payment_method" in header_map
-                else ""
-            )
-            raw_bank = (
-                (row.get(header_map["bank"]) or "").strip()
-                if "bank" in header_map
-                else ""
-            )
-            row_bank = raw_bank or (bank or "").strip()
-
-            if not raw_date or not raw_category or not raw_amount:
-                raise ValueError(
-                    "transaction_date, category, and amount are required."
-                )
-
-            parsed_date = _parse_transaction_date(raw_date)
-            try:
-                parsed_amount = _parse_amount(raw_amount)
-            except ValueError:
-                raise ValueError(
-                    f"Invalid amount '{raw_amount}'. Must be a number."
-                )
-            if "is_debit" in header_map:
-                parsed_is_debit = _parse_is_debit(raw_is_debit)
-            else:
-                parsed_is_debit = True
-
-            pm = raw_payment_method if raw_payment_method else None
-
-            tx = TransactionCreate(
-                amount=parsed_amount,
-                category=raw_category,
-                bank=row_bank,
-                payment_method=pm,
-                transaction_date=parsed_date,
-                description=raw_description,
-                is_debit=parsed_is_debit,
-            )
-            category_names.append(tx.category)
-            rows.append(
-                {
-                    "amount": float(tx.amount),
-                    "is_debit": bool(tx.is_debit),
-                    "category": tx.category,
-                    "bank": tx.bank,
-                    "payment_method": tx.payment_method.strip()
-                    if tx.payment_method
-                    else None,
-                    "transaction_date": tx.transaction_date,
-                    "description": tx.description,
-                }
-            )
-        except Exception as e:
-            errors.append(f"Row {idx}: {e}")
-
-    return rows, errors, category_names
-
-
 async def preview_transactions_import(
     content: bytes,
     *,
@@ -1003,7 +755,7 @@ async def preview_transactions_import(
     filename: Optional[str] = None,
 ) -> ImportPreviewResponse:
     """
-    Parse CSV or supported bank Excel without inserting.
+    Parse a bank statement (Excel, CSV or PDF) without inserting.
     Return every row with field-level issues.
     """
     try:
@@ -1018,9 +770,11 @@ async def preview_transactions_import(
         )
 
     kind = _detect_import_kind(filename, content)
-    if kind == "xlsx":
-        preview_rows, file_errors, category_names = await _parse_excel_rows_for_preview(
+    statement: Optional[ReconciledStatement] = None
+    if kind in ("xlsx", "csv"):
+        preview_rows, file_errors, category_names, statement = await _parse_cell_rows_for_preview(
             content,
+            kind=kind,
             user_id=user_id,
             bank=bank,
             password=password,
@@ -1065,7 +819,7 @@ async def preview_transactions_import(
         else:
             msg = (
                 f"PDF statement import for {bank} is not supported yet. "
-                "Use a CSV template, or choose SBI/Kotak/Slice/HDFC for their PDF statements."
+                "Use the bank's Excel or CSV statement instead."
             )
             return ImportPreviewResponse(
                 rows=[],
@@ -1074,12 +828,6 @@ async def preview_transactions_import(
                 valid_row_count=0,
                 errors=[msg],
             )
-    else:
-        preview_rows, file_errors, category_names = await _parse_csv_rows_for_preview(
-            content,
-            user_id=user_id,
-            bank=bank,
-        )
 
     if file_errors:
         return ImportPreviewResponse(
@@ -1089,23 +837,6 @@ async def preview_transactions_import(
             valid_row_count=0,
             errors=file_errors,
         )
-
-    active_banks = await bank_service.active_banks_by_key(user_id)
-    for row in preview_rows:
-        profile_bank = active_banks.get(row.bank.casefold())
-        if profile_bank is not None:
-            row.bank = profile_bank
-            continue
-        if not any(issue.field == "bank" for issue in row.issues):
-            row.issues.append(
-                ImportFieldIssue(
-                    field="bank",
-                    code="inactive_bank",
-                    message=f'"{row.bank}" is not an active bank on your profile. '
-                    "Add or activate it in Settings first.",
-                )
-            )
-        row.is_ready = False
 
     new_categories = await list_missing_category_names(user_id, category_names)
     preview_rows = await _annotate_import_duplicates(
@@ -1129,6 +860,8 @@ async def preview_transactions_import(
         valid_row_count=valid_row_count,
         duplicate_row_count=duplicate_row_count,
         errors=row_errors,
+        reconciled_row_count=statement.reconciled_row_count if statement else None,
+        checkable_row_count=statement.checkable_row_count if statement else None,
     )
 
 
@@ -1278,93 +1011,6 @@ async def import_reviewed_transactions(
         skipped_duplicates=skipped_duplicates,
         errors=[],
     )
-
-
-async def import_transactions_from_csv(
-    content: bytes,
-    *,
-    user_id: uuid.UUID,
-    bank: str,
-    create_missing_categories: bool = False,
-) -> tuple[int, list[str], list[str]]:
-    """
-    Parse CSV content and insert valid rows into the transactions table.
-
-    Expected columns (case-insensitive):
-    transaction_date (YYYY-MM-DD), category, amount, is_debit (optional but recommended),
-    description (optional), payment_method (optional; omitted or empty leaves it unset),
-    bank (optional; when present and non-blank, overrides the form-selected bank for that row).
-    Returns (inserted_count, errors, created_categories).
-    """
-    try:
-        bank = await bank_service.assert_bank_writable(user_id, bank)
-    except ValueError as exc:
-        return 0, [str(exc)], []
-
-    rows, errors, category_names = await _parse_csv_transaction_rows(content, bank=bank)
-    if not rows and errors:
-        return 0, errors, []
-
-    # Drop rows on banks that aren't active before registering categories, so a skipped row
-    # never creates a category.
-    active_banks = await bank_service.active_banks_by_key(user_id)
-    kept: list[tuple[int, dict, str]] = []
-    for idx, row in enumerate(rows):
-        profile_bank = active_banks.get(row["bank"].casefold())
-        if profile_bank is None:
-            errors.append(
-                f'Row (parsed #{idx + 1}): "{row["bank"]}" is not an active bank on your profile. '
-                "Add or activate it in Settings first."
-            )
-            continue
-        kept.append((idx, row, profile_bank))
-
-    created_categories: list[str] = []
-    if create_missing_categories:
-        kept_keys = {category_key(row["category"]) for _, row, _ in kept}
-        missing_categories = await list_missing_category_names(
-            user_id,
-            [name for name in category_names if category_key(name) in kept_keys],
-        )
-        try:
-            registered = await register_category_names(user_id, missing_categories)
-        except ValueError as exc:
-            return 0, [*errors, str(exc)], []
-        created_categories = [category.name for category in registered]
-
-    rows_to_insert: list[dict] = []
-    for idx, row, profile_bank in kept:
-        try:
-            canonical = await resolve_category_name(
-                user_id,
-                row["category"],
-                allow_new=False,
-            )
-            rows_to_insert.append(
-                {
-                    "user_id": user_id,
-                    "amount": row["amount"],
-                    "is_debit": row["is_debit"],
-                    "category": canonical,
-                    "bank": profile_bank,
-                    "payment_method": row["payment_method"],
-                    "transaction_date": row["transaction_date"],
-                    "description": row["description"],
-                }
-            )
-        except Exception as e:
-            errors.append(f"Row (parsed #{idx + 1}): {e}")
-
-    inserted_count = 0
-    if rows_to_insert:
-        async with get_connection() as session:
-            await session.execute(Transaction.__table__.insert(), rows_to_insert)
-        inserted_count = len(rows_to_insert)
-
-    if not create_missing_categories:
-        created_categories = []
-
-    return inserted_count, errors, created_categories
 
 
 def _add_months(month_start: date, delta_months: int) -> date:

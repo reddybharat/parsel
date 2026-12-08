@@ -115,49 +115,14 @@ def _sbi_xlsx_bytes() -> bytes:
     return buf.getvalue()
 
 
-async def test_preview_returns_all_rows_with_field_issues():
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit,payment_method\n"
-        b"2026-03-01,Grocery,100,true,UPI\n"
-        b",Dining,50,true,Card\n"
-        b"2099-01-01,Grocery,10,true,\n"
-        b"2026-03-02,Pet Care,25,true,\n"
-    )
-
-    with patch(
-        "tracker.services.known_category_map",
-        new=AsyncMock(return_value={"grocery": "Grocery", "dining": "Dining"}),
-    ), patch(
-        "tracker.services.list_missing_category_names",
-        new=AsyncMock(return_value=["Pet Care"]),
-    ):
-        preview = await preview_transactions_import(
-            csv_bytes,
-            user_id=ALICE_ID,
-            bank="SBI",
-        )
-
-    assert len(preview.rows) == 4
-    assert preview.valid_row_count == 1
-    assert preview.rows[0].source_row == 2
-    assert preview.rows[0].is_ready is True
-    assert preview.rows[0].bank == "SBI"
-    assert preview.rows[1].source_row == 3
-    assert any(issue.field == "transaction_date" for issue in preview.rows[1].issues)
-    assert preview.rows[2].source_row == 4
-    assert any(issue.field == "transaction_date" for issue in preview.rows[2].issues)
-    assert preview.rows[3].category_is_new is True
-    assert any(issue.code == "unknown_category" for issue in preview.rows[3].issues)
-
-
-async def test_preview_blank_category_is_not_ready():
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit\n"
-        b"2026-03-01,,100,true\n"
+async def test_preview_routes_bank_csv_through_statement_mapper():
+    csv_bytes = _bank_csv(
+        '"1","01-03-2026 10:00:00","SALARY","1,000.00","CR","1,500.00","CR"',
+        '"2","02-03-2026 09:30:00","UPI-SHOP","2,000.00","DR","500.00","DR"',
     )
     with patch(
         "tracker.services.known_category_map",
-        new=AsyncMock(return_value={"grocery": "Grocery"}),
+        new=AsyncMock(return_value={}),
     ), patch(
         "tracker.services.list_missing_category_names",
         new=AsyncMock(return_value=[]),
@@ -166,15 +131,28 @@ async def test_preview_blank_category_is_not_ready():
             csv_bytes,
             user_id=ALICE_ID,
             bank="Kotak",
+            filename="statement.csv",
         )
 
-    assert len(preview.rows) == 1
-    assert preview.rows[0].is_ready is False
-    assert preview.rows[0].bank == "Kotak"
-    assert any(
-        issue.field == "category" and issue.code == "required"
-        for issue in preview.rows[0].issues
+    assert preview.file_errors == []
+    assert [row.source_row for row in preview.rows] == [4, 5]
+    assert [row.transaction_date for row in preview.rows] == ["2026-03-01", "2026-03-02"]
+    assert [row.is_debit for row in preview.rows] == ["false", "true"]
+    assert [row.amount for row in preview.rows] == ["1000.00", "2000.00"]
+    assert all(row.bank == "Kotak" for row in preview.rows)
+    # No opening balance, so only row 2 is checked against the balance.
+    assert (preview.reconciled_row_count, preview.checkable_row_count) == (1, 1)
+
+
+async def test_preview_rejects_csv_without_statement_headers():
+    preview = await preview_transactions_import(
+        b"transaction_date,category,amount,is_debit\n2026-03-01,Grocery,100,true\n",
+        user_id=ALICE_ID,
+        bank="SBI",
+        filename="rows.csv",
     )
+    assert preview.rows == []
+    assert "column headers" in preview.file_errors[0]
 
 
 def test_import_preview_endpoint_returns_rows():
@@ -347,11 +325,42 @@ def test_map_header_row_exact_date_beats_fuzzy_transaction_type():
     assert map_header_row(["DATE", "TRANSACTION TYPE", "DEBIT", "CREDIT", "BALANCE"])["date"] == 0
 
 
+def test_map_header_row_kotak_dr_cr_markers():
+    header = [
+        "Sl. No.", "Transaction Date", "Value Date", "Description", "Chq /Ref No.",
+        "Amount", "Dr / Cr", "Balance", "Dr / Cr",
+    ]
+    assert map_header_row(header) == {
+        "date": 1, "description": 3, "amount": 5, "direction": 6, "balance": 7, "balance_sign": 8,
+    }
+
+
+def test_map_statement_cells_reads_dr_cr_markers_and_balance_sign():
+    from tracker.bank_import.sbi import read_csv_rows
+
+    statement = map_statement_cells(read_csv_rows(_bank_csv(
+        '"1","01-11-2026 10:00:00","ATM","100.00","DR","50.00","CR"',
+        '"2","02-11-2026 11:15:00","ATM","80.00","DR","30.00","DR"',
+        '"3","03-11-2026 09:00:00","SALARY","130.00","CR","100.00","CR"',
+    )))
+    assert [r.transaction_date for r in statement.rows] == ["2026-11-01", "2026-11-02", "2026-11-03"]
+    assert [r.is_debit for r in statement.rows] == ["true", "true", "false"]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 2
+
+
 def test_map_header_row_needs_date_balance_and_amounts():
     assert map_header_row(["Opening Balance", "", "Debits", "Credits", "Closing Bal"]) is None
     assert map_header_row(["Date", "Particulars", "Amount", "Balance"]) == {
         "date": 0, "description": 1, "amount": 2, "balance": 3,
     }
+
+
+_BANK_CSV_HEADER = '"Sl. No.","Transaction Date","Description","Amount","Dr / Cr","Balance","Dr / Cr"'
+
+
+def _bank_csv(*rows: str) -> bytes:
+    """Kotak-shaped bank CSV: account line, blank line, header, then the given rows."""
+    return "\n".join(['"","","Account Statement"', "", _BANK_CSV_HEADER, *rows, ""]).encode("utf-8")
 
 
 def _statement_cells(rows: list[tuple]) -> list[tuple]:
@@ -450,6 +459,7 @@ def test_to_iso_date_accepts_sbi_formats():
     assert _to_iso_date(date(2026, 3, 5)) == "2026-03-05"
     assert _to_iso_date(datetime(2026, 3, 5, 10, 30)) == "2026-03-05"
     assert _to_iso_date("2026-03-05") == "2026-03-05"
+    assert _to_iso_date("02-11-2026 20:08:06") == "2026-11-02"
 
 
 async def test_preview_sbi_xlsx_blank_category():
@@ -767,7 +777,7 @@ async def test_preview_slice_pdf():
     assert any(issue.field == "category" for issue in preview.rows[0].issues)
     assert not any(issue.field == "category" for issue in preview.rows[1].issues)
     assert preview.rows[1].is_ready is True
-
+    assert preview.checkable_row_count is None  # the old Slice PDF parser doesn't count
 
 async def test_preview_pdf_with_owner_password_only_needs_no_password():
     # Encrypted (is_encrypted is True) but opens with an empty user password.
@@ -993,11 +1003,10 @@ async def test_preview_sbi_pdf():
 
 
 async def test_preview_flags_intra_file_duplicates():
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit,description\n"
-        b"2026-03-01,Grocery,100,true,Same txn\n"
-        b"2026-03-01,Grocery,100,true,Different wording\n"
-        b"2026-03-02,Grocery,50,true,Other\n"
+    csv_bytes = _bank_csv(
+        '"1","01-03-2026 10:00:00","Same txn","100.00","DR","900.00","CR"',
+        '"2","01-03-2026 11:00:00","Different wording","100.00","DR","800.00","CR"',
+        '"3","02-03-2026 09:00:00","Other","50.00","DR","750.00","CR"',
     )
     with patch(
         "tracker.services.known_category_map",
@@ -1010,6 +1019,7 @@ async def test_preview_flags_intra_file_duplicates():
             csv_bytes,
             user_id=ALICE_ID,
             bank="SBI",
+            filename="statement.csv",
         )
 
     assert preview.duplicate_row_count == 1
@@ -1017,7 +1027,6 @@ async def test_preview_flags_intra_file_duplicates():
     assert preview.rows[1].is_duplicate is True
     assert any(issue.code == "duplicate" for issue in preview.rows[1].issues)
     assert preview.rows[2].is_duplicate is False
-    assert preview.valid_row_count == 2
 
 
 async def test_preview_flags_existing_ledger_duplicates():
@@ -1031,10 +1040,9 @@ async def test_preview_flags_existing_ledger_duplicates():
         amount=100.0,
         is_debit=True,
     )
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit,description\n"
-        b"2026-03-01,Grocery,100,true,Manual note\n"
-        b"2026-03-02,Grocery,50,true,Tea\n"
+    csv_bytes = _bank_csv(
+        '"1","01-03-2026 10:00:00","Manual note","100.00","DR","900.00","CR"',
+        '"2","02-03-2026 09:00:00","Tea","50.00","DR","850.00","CR"',
     )
     with patch(
         "tracker.services.known_category_map",
@@ -1050,6 +1058,7 @@ async def test_preview_flags_existing_ledger_duplicates():
             csv_bytes,
             user_id=ALICE_ID,
             bank="Kotak",
+            filename="statement.csv",
         )
 
     assert preview.rows[0].is_duplicate is True
@@ -1127,18 +1136,6 @@ async def test_reviewed_import_skips_duplicates_unless_forced():
     assert {row["description"] for row in rows} == {"Forced duplicate", "Other"}
 
 
-def test_csv_template_includes_bank_column():
-    from tracker.services import CSV_FIELDS, transactions_csv_template
-
-    assert "bank" in CSV_FIELDS
-    csv_text = transactions_csv_template()
-    header = csv_text.splitlines()[0]
-    assert header.split(",") == CSV_FIELDS
-    assert "SBI" in csv_text
-    assert "Kotak" in csv_text
-    assert "Slice" in csv_text
-
-
 async def test_export_transactions_csv_includes_bank():
     from tracker.services import export_transactions_csv
 
@@ -1185,68 +1182,6 @@ async def test_export_transactions_csv_includes_bank():
     assert lines[0].endswith(",bank")
     assert "Kotak" in lines[1]
     assert lines[2].endswith(",")  # null bank exports as empty
-
-
-async def test_preview_uses_per_row_csv_bank_over_form_bank():
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit,bank\n"
-        b"2026-03-01,Grocery,100,true,Kotak\n"
-        b"2026-03-02,Grocery,50,true,\n"
-        b"2026-03-03,Grocery,25,true," + b"x" * 41 + b"\n"
-    )
-    with patch(
-        "tracker.services.known_category_map",
-        new=AsyncMock(return_value={"grocery": "Grocery"}),
-    ), patch(
-        "tracker.services.list_missing_category_names",
-        new=AsyncMock(return_value=[]),
-    ):
-        preview = await preview_transactions_import(
-            csv_bytes,
-            user_id=ALICE_ID,
-            bank="SBI",
-        )
-
-    assert preview.rows[0].bank == "Kotak"
-    assert preview.rows[0].is_ready is True
-    assert preview.rows[1].bank == "SBI"
-    assert preview.rows[1].is_ready is True
-    assert preview.rows[2].bank == "x" * 41
-    assert preview.rows[2].is_ready is False
-    assert any(
-        issue.field == "bank" and issue.code == "invalid_value"
-        for issue in preview.rows[2].issues
-    )
-
-
-async def test_legacy_csv_import_uses_per_row_bank():
-    from tracker.services import import_transactions_from_csv
-
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit,bank\n"
-        b"2026-03-01,Grocery,100,true,Kotak\n"
-        b"2026-03-02,Grocery,50,true,\n"
-    )
-
-    with patch(
-        "tracker.services.resolve_category_name",
-        new=AsyncMock(return_value="Grocery"),
-    ), patch("tracker.services.get_connection") as mock_conn:
-        session = AsyncMock()
-        mock_conn.return_value.__aenter__.return_value = session
-        inserted, errors, created = await import_transactions_from_csv(
-            csv_bytes,
-            user_id=ALICE_ID,
-            bank="SBI",
-            create_missing_categories=False,
-        )
-
-    assert errors == []
-    assert inserted == 2
-    assert created == []
-    session.execute.assert_awaited_once()
-    rows = session.execute.await_args.args[1]
-    assert [row["bank"] for row in rows] == ["Kotak", "SBI"]
 
 
 async def test_preview_sbi_xlsx_fills_category_from_history():

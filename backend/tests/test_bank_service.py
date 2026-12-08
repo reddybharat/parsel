@@ -11,13 +11,11 @@ from sqlalchemy import delete, select
 from auth.models import User
 from common.database import get_connection
 from tracker import bank_service
-from tracker.category_service import list_categories
 from tracker.models import Transaction, UserBank
 from tracker.schemas import ReviewedImportRequest, ReviewedImportRow
 from tracker.services import (
     get_dashboard_overview,
     import_reviewed_transactions,
-    import_transactions_from_csv,
     preview_transactions_import,
 )
 
@@ -165,40 +163,6 @@ async def test_custom_bank_matches_profile_ignoring_case(real_user):
     assert await bank_service.assert_bank_writable(real_user, "icici") == "ICICI"
 
 
-async def test_csv_preview_flags_row_bank_not_on_profile(real_user):
-    await _add(real_user, "SBI")
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit,bank\n"
-        b"2026-03-01,Grocery,100,true,sbi\n"
-        b"2026-03-02,Grocery,50,true,ICICI\n"
-    )
-    preview = await preview_transactions_import(csv_bytes, user_id=real_user, bank="SBI")
-    ready, other = preview.rows
-    assert ready.is_ready is True and ready.bank == "SBI"
-    assert other.is_ready is False
-    assert [issue.code for issue in other.issues if issue.field == "bank"] == ["inactive_bank"]
-    assert preview.valid_row_count == 1
-
-
-async def test_csv_import_skips_rows_for_banks_not_on_profile(real_user):
-    await _add(real_user, "SBI")
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit,bank\n"
-        b"2026-03-01,Grocery,100,true,sbi\n"
-        b"2026-03-02,Grocery,50,true,ICICI\n"
-    )
-    inserted, errors, _ = await import_transactions_from_csv(
-        csv_bytes, user_id=real_user, bank="SBI"
-    )
-    assert inserted == 1
-    assert any('"ICICI" is not an active bank' in error for error in errors)
-    async with get_connection() as session:
-        banks = (
-            await session.execute(select(Transaction.bank).where(Transaction.user_id == real_user))
-        ).scalars().all()
-    assert banks == ["SBI"]
-
-
 async def test_reviewed_import_stores_profile_spelling(real_user):
     await _add(real_user, "ICICI")
     payload = ReviewedImportRequest(
@@ -230,17 +194,3 @@ async def test_profile_bank_lookups_return_profile_spelling(real_user):
     assert await bank_service.assert_bank_on_profile(real_user, "my bank") == "My Bank"
     updated = await bank_service.update_user_bank(real_user, bank="MY BANK", is_active=True)
     assert updated.bank == "My Bank"
-
-
-async def test_csv_import_creates_no_category_for_skipped_rows(real_user):
-    await _add(real_user, "SBI")
-    csv_bytes = (
-        b"transaction_date,category,amount,is_debit,bank\n"
-        b"2026-03-02,Pets,50,true,ICICI\n"
-    )
-    inserted, errors, created = await import_transactions_from_csv(
-        csv_bytes, user_id=real_user, bank="SBI", create_missing_categories=True
-    )
-    assert inserted == 0 and created == []
-    assert any('"ICICI" is not an active bank' in error for error in errors)
-    assert "Pets" not in {info.name for info in await list_categories(real_user)}

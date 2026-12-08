@@ -23,6 +23,7 @@ HEADER_SYNONYMS: dict[str, tuple[str, ...]] = {
     "debit": ("withdrawal", "withdrawals", "debit", "debits", "dr"),
     "credit": ("deposit", "deposits", "credit", "credits", "cr"),
     "amount": ("amount",),
+    "direction": ("dr cr", "cr dr"),
     "balance": ("balance", "closing balance", "running balance", "available balance"),
 }
 
@@ -72,12 +73,19 @@ def map_header_row(row: Sequence[object]) -> Optional[dict[str, int]]:
         if match:
             field, exact, synonym = match
             candidates.setdefault(field, []).append((not exact, synonym == _VALUE_DATE, col))
+    # A `Dr / Cr` column right after Balance is the balance's sign (Kotak); another one is the amount's direction.
+    markers = sorted(col for *_, col in candidates.pop("direction", []))
     colmap = {field: min(options)[2] for field, options in candidates.items()}
     has_split = "debit" in colmap and "credit" in colmap
     if "date" not in colmap or "balance" not in colmap or not (has_split or "amount" in colmap):
         return None
+    if colmap["balance"] + 1 in markers:
+        colmap["balance_sign"] = colmap["balance"] + 1
+        markers.remove(colmap["balance_sign"])
     if has_split:
         colmap.pop("amount", None)
+    elif markers:
+        colmap["direction"] = markers[0]
     return colmap
 
 

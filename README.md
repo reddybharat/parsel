@@ -13,7 +13,7 @@ A local-first personal finance tracker for India. Import the statements your ban
 
 - **Guided setup**: four steps for a new account. Add your banks and opening balances, import a first statement, choose categories, then set budgets (suggested from your take-home income, worked out in the browser and never saved).
 - **Dashboard**: total bank balance, inflow, spending, investments, money left over and projected spend for the month; daily or monthly spend charts you can filter by category; budget cards for up to 8 categories you pick; how fresh each bank's data is; and a one-line insight of the month.
-- **Statement import**: SBI (Excel/PDF, password-protected files too), Kotak (PDF), Slice (PDF) and HDFC (PDF), plus a CSV template for any bank. Every row is shown in a review table before anything is saved, with blank categories pre-filled from your own history (see [Category suggestions](#category-suggestions)).
+- **Statement import**: Excel (`.xlsx`, password-protected too) and CSV statements from any bank, read by their column headers and checked against the running balance; PDF statements from SBI, Kotak, Slice and HDFC. Every row is shown in a review table before anything is saved, with blank categories pre-filled from your own history (see [Category suggestions](#category-suggestions)).
 - **Ledger**: search, filter, sort, add, edit and delete transactions; export what you filtered to CSV.
 - **Banks and categories**: the built-in banks or any custom bank name; system categories plus up to 10 of your own, each with an optional monthly budget.
 - **Parsel AI**: ask "how much did I spend on dining in Kotak last month?" and get an answer from your own ledger. The model writes SQL that runs in a read-only sandbox scoped to your rows (see [How it's built](#how-its-built)).
@@ -206,7 +206,7 @@ SQLite, one file: `data/parsel.db` (gitignored). Schema SQL lives in [`migration
 
 See [`migrations/README.md`](migrations/README.md) for adding a migration, [backups](migrations/README.md#backups), restores, and [moving from PostgreSQL](migrations/README.md#moving-from-postgres).
 
-Allowed `payment_method` values are enforced by the API and match `backend/tracker/constants.py`. Banks come from each user's profile (`user_banks`): the catalog names (SBI, Kotak, Slice, HDFC) match case-insensitively, and custom names may be up to 40 characters without `/` or `\`. Statement import still supports only the catalog banks; custom banks use the CSV template or manual entry. New transactions and imports must use one of the user's active profile banks.
+Allowed `payment_method` values are enforced by the API and match `backend/tracker/constants.py`. Banks come from each user's profile (`user_banks`): the catalog names (SBI, Kotak, Slice, HDFC) match case-insensitively, and custom names may be up to 40 characters without `/` or `\`. Excel and CSV statement import works for any bank; PDF import supports only the catalog banks. New transactions and imports must use one of the user's active profile banks.
 
 Categories are system defaults from `constants.py` plus up to 10 custom labels, with monthly budgets and up to 8 dashboard picks, all stored in each user's preferences (no categories table). Income, transfers, investments, refunds and Money Lent can't hold a budget. CSV export/import columns include `bank`; a per-row CSV `bank` overrides the form-selected bank when present.
 
