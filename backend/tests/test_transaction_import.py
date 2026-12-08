@@ -1006,6 +1006,67 @@ def test_pdf_engine_reads_balance_glued_to_branch_code():
     assert statement.reconciled_row_count == statement.checkable_row_count == 1
 
 
+def test_pdf_engine_idfc_centred_narration_across_pages():
+    """
+    IDFC FIRST: totals strip above a two-line header, narration centred on the date line,
+    rows with no blank line between them, and a narration that runs onto the next page.
+    """
+    from tracker.bank_import.statement import parse_statement_pages
+
+    totals = (
+        "          Opening Balance                        Total Debit                        Total Credit                      Closing Balance\n"
+        "                        1,00,000.00                        90,100.00                          500.00                           10,400.00\n"
+        "\n"
+    )
+    header = (
+        "     Transaction          Value Date              Particulars           Cheque            Debit               Credit              Balance\n"
+        "        Date                                                              No\n"
+        "\n"
+    )
+    page1 = (
+        totals
+        + header
+        + "                                              Opening Balance                                                                      1,00,000.00\n"
+        "\n"
+        "                                           UPI/DR/111111111111/\n"
+        "  01-Apr-2026         01-Apr-2026          GROCER S/IDFB/                                       100.00                                 99,900.00\n"
+        "                                           GROCERS/Payment\n"
+        "\n"
+        "                                           NEFT/\n"
+        "                                           AXISCN0000000001/\n"
+        "  02-Apr-2026         02-Apr-2026          ACME PAYMENTS                                                          500.00          1,00,400.00\n"
+        "                                           PVT LTD ESCROW\n"
+    )
+    page2 = (
+        totals
+        + header
+        + "                                                ACCOUNT./UTIB0000001/\n"
+        "                                                BANGALORE 560001\n"
+        "                                                IFT/22222222222/\n"
+        "  03-Apr-2026            03-Apr-2026            RENT CO                                              90,000.00                                   10,400.00\n"
+        "                                                /33333333\n"
+    )
+    plain = (
+        "Opening Balance 1,00,000.00\n"
+        "01-Apr-2026 01-Apr-2026\nUPI/DR/111111111111/\nGROCER S/IDFB/\nGROCERS/Payment\n100.00 99,900.00\n"
+        "02-Apr-2026 02-Apr-2026\nNEFT/\nAXISCN0000000001/\nACME PAYMENTS\nPVT LTD ESCROW\n500.00 1,00,400.00\n"
+        "ACCOUNT./UTIB0000001/\nBANGALORE 560001\n"
+        "03-Apr-2026 03-Apr-2026\nIFT/22222222222/\nRENT CO\n/33333333\n90,000.00 10,400.00\n"
+    )
+    statement = parse_statement_pages([page1, page2], [plain])
+    assert [(r.transaction_date, r.description, r.amount, r.is_debit) for r in statement.rows] == [
+        ("2026-04-01", "UPI/DR/111111111111/ GROCER S/IDFB/ GROCERS/Payment", "100.00", "true"),
+        (
+            "2026-04-02",
+            "NEFT/ AXISCN0000000001/ ACME PAYMENTS PVT LTD ESCROW ACCOUNT./UTIB0000001/ BANGALORE 560001",
+            "500.00",
+            "false",
+        ),
+        ("2026-04-03", "IFT/22222222222/ RENT CO /33333333", "90000.00", "true"),
+    ]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 3
+
+
 def test_pdf_engine_two_line_header_and_serial_prefix():
     """ICICI detailed statement: header split over two lines, serial + Tran Id + truncated value date first."""
     from tracker.bank_import.statement import parse_statement_pages

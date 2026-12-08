@@ -37,9 +37,9 @@ _MERCHANT_NOISE_TOKENS = frozenset(
         "UPI", "DR", "CR", "IMPS", "NEFT", "RTGS", "P2A", "P2M", "TRANSFER",
         "PAYMENT", "TO", "FROM", "BY", "CREDIT", "DEBIT", "PAY", "COLLECT",
         "REQUEST",
-        "YESB", "HDFC", "ICIC", "SBIN", "UTIB", "KKBK",
+        "YESB", "HDFC", "ICIC", "SBIN", "UTIB", "KKBK", "IDFB",
         "YBL", "IBL", "AXL", "APL", "SLC", "OKAXIS", "OKSBI", "OKICICI",
-        "OKHDFCBANK",
+        "OKHDFCBANK", "ICICI", "AXISBANK", "IDFCBANK", "IDFCFIRST",
     }
 )
 _NON_ALNUM = re.compile(r"[^A-Z0-9]+")
