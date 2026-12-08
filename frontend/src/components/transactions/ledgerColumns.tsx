@@ -1,15 +1,8 @@
 import type { ColumnDef } from "@tanstack/react-table";
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 
 import { DataTableColumnHeader } from "@/components/data-table/data-table-column-header";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { formatInrSigned, signedAmount } from "@/lib/format";
 import type { Transaction } from "@/lib/types";
 
@@ -150,38 +143,35 @@ export function createLedgerColumns({
       id: "actions",
       enableSorting: false,
       enableHiding: false,
-      meta: { width: "2.5rem", skeletonWidth: "1rem", stickyRight: true },
+      meta: { width: "5.25rem", skeletonWidth: "3rem", stickyRight: true },
       header: () => <span className="sr-only">Actions</span>,
-      cell: ({ row }) => (
-        // Non-modal: these items open a modal Dialog, and a modal menu's own
-        // `pointer-events: none` body lock can outlive the handoff, leaving the page dead.
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
+      cell: ({ row }) => {
+        const label = `${row.original.category} on ${row.original.transaction_date}`;
+        return (
+          <div className="flex items-center justify-end gap-0.5">
             <Button
               variant="ghost"
               size="icon"
-              className="size-7 text-parsel-muted hover:text-parsel-text data-[state=open]:text-parsel-text"
-              aria-label={`Actions for ${row.original.category} on ${row.original.transaction_date}`}
+              className="size-7 text-parsel-muted hover:text-parsel-text"
+              aria-label={`Edit ${label}`}
+              title="Edit"
+              onClick={() => onEdit(row.original)}
             >
-              <MoreHorizontal />
+              <Pencil className="size-3.5" />
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-36">
-            <DropdownMenuItem onClick={() => onEdit(row.original)}>
-              <Pencil />
-              Edit
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7 text-parsel-muted hover:bg-parsel-danger-bg hover:text-parsel-danger"
+              aria-label={`Delete ${label}`}
+              title="Delete"
               onClick={() => onDelete(row.original)}
-              className="text-parsel-danger focus:bg-parsel-danger-bg focus:text-parsel-danger"
             >
-              <Trash2 />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ),
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 }

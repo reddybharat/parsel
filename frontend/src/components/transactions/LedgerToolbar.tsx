@@ -80,7 +80,8 @@ export function LedgerToolbar({
           }}
           placeholder="Search descriptions, categories, methods, banks…"
           aria-label="Search transactions"
-          className="h-8 border-parsel-border pl-8 pr-8 text-xs"
+          // The default offset ring would crowd the date button, so focus recolours the border.
+          className="h-8 border-parsel-border pl-8 pr-8 text-xs focus-visible:border-ring focus-visible:ring-0 focus-visible:ring-offset-0"
         />
         {/* The × fades in once there's text. */}
         <button
