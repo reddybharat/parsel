@@ -597,28 +597,6 @@ def _slice_pdf_bytes(password: str | None = None, owner_password: str | None = N
     )
 
 
-def _kotak_pdf_bytes(password: str | None = None) -> bytes:
-    return _make_text_pdf(
-        [
-            "Account Statement 01 Jul 2026 - 31 Jul 2026",
-            "Savings Account Transactions",
-            "# Date Description Chq/Ref. No. Withdrawal (Dr.) Deposit (Cr.) Balance",
-            "- - Opening Balance - - - 1,000.00",
-            "1 02 Jul 2026 UPI/Coffee Shop/Payment from",
-            "UPI-111 100.00 900.00",
-            "2 03 Jul 2026 NEFT SALARY CREDIT",
-            "NEFTINW-222 500.00 1,400.00",
-            "3 04 Jul 2026 UPI/GROCER/YESB/333/Payment",
-            "UPI-333 50.00 1,350.00",
-            "Statement Generated on 01 Aug 2026 Page 1 of 2",
-            "End of Statement",
-            "Account Summary Closing Balance 1,350.00",
-            "Important Information ignore this page",
-        ],
-        password=password,
-    )
-
-
 def test_detect_import_kind_pdf():
     from tracker.services import _detect_import_kind
 
@@ -627,129 +605,19 @@ def test_detect_import_kind_pdf():
     assert _detect_import_kind("stmt.PDF", b"not pdf magic") == "pdf"
 
 
-def test_parse_slice_statement_text_debit_and_credit():
-    from tracker.bank_import.slice_pdf import parse_slice_statement_text
-
-    text = "\n".join(
-        [
-            "Opening balance",
-            "Rs.0.00 Rs.100.00 Rs.5.00 Rs.20.00 Rs.85.00",
-            "DATE DETAILS REF NO. AMOUNT BALANCE",
-            "19 Jul '26 620000158761/Add Funds 202262001947414 Rs.100.00 Rs.100.00",
-            "20 Jul '26 Interest Cr. for 19/Jul/2026 2022620159004 Rs.5.00 Rs.105.00",
-            "21 Jul '26 UPI/Merchant/Payment 2022620252064 Rs.20.00 Rs.85.00",
-            "Need help? Contact our support team",
-        ]
-    )
-    rows = parse_slice_statement_text(text)
-    assert len(rows) == 3
-    assert rows[0].transaction_date == "2026-07-19"
-    assert rows[0].amount == "100.00"
-    assert rows[0].is_debit == "false"
-    assert rows[0].category == ""
-    assert "Add Funds" in rows[0].description
-    assert rows[1].is_debit == "false"
-    assert rows[1].category == "Other Income"
-    assert rows[2].amount == "20.00"
-    assert rows[2].is_debit == "true"
-    assert rows[2].category == ""
-
-
-def test_parse_slice_statement_text_multi_page_wrapped_and_mismatch():
-    from tracker.bank_import.slice_pdf import parse_slice_statement_text
-
-    text = "\n".join(
-        [
-            "01 Sep '26 - 30 Sep '26",
-            "1/2",
-            "Opening balance",
-            "₹100.00 ₹8,000.00 ₹5.00 ₹0.00 ₹8,105.00",
-            "DATE DETAILS REF NO. AMOUNT BALANCE",
-            "02 Sep '26 UPI-Credit-624528738839-BORA BHARAT RED",
-            "DY-KKBK0000333-7002681900@slc-SR6d6948",
-            "20260902359555301 ₹8,000.00 ₹8,100.00",
-            "03 Sep '26 Interest Cr. for 02-Sep-2026 20226246159824 ₹5.00 ₹8,105.00",
-            "Need help? Contact our support team at help@slice.bank.in slice small finance bank",
-            "01 Sep '26 - 30 Sep '26",
-            "2/2",
-            "04 Sep '26 Unexplained 2026090400001 ₹1.00 ₹9,999.00",
-            "05 Sep '26 UPI/Merchant/Payment 2026090500001 ₹99.00 ₹9,900.00",
-            "Generated on 02 Oct '26",
-            "Need help? Contact our support team at help@slice.bank.in slice small finance bank",
-        ]
-    )
-    rows = parse_slice_statement_text(text)
-    assert [r.transaction_date for r in rows] == [
-        "2026-09-02",
-        "2026-09-03",
-        "2026-09-04",
-        "2026-09-05",
-    ]
-    assert rows[0].amount == "8000.00"
-    assert rows[0].is_debit == "false"
-    assert rows[0].description == (
-        "UPI-Credit-624528738839-BORA BHARAT RED DY-KKBK0000333-7002681900@slc-SR6d6948"
-    )
-    assert rows[1].category == "Other Income"
-    # Balance does not reconcile: kept for review with direction blank, not dropped.
-    assert rows[2].is_debit == ""
-    # Later rows resync on the printed balance instead of cascading into skips.
-    assert rows[3].is_debit == "true"
-    assert rows[3].amount == "99.00"
-
-
-def test_parse_kotak_statement_text_multiline_and_end_marker():
-    from tracker.bank_import.kotak_pdf import parse_kotak_statement_text
-
-    text = "\n".join(
-        [
-            "# Date Description Chq/Ref. No. Withdrawal (Dr.) Deposit (Cr.) Balance",
-            "- - Opening Balance - - - 1,000.00",
-            "1 02 Jul 2026 UPI/Coffee Shop/Payment from",
-            "UPI-111 100.00 900.00",
-            "2 03 Jul 2026 NEFT SALARY CREDIT",
-            "NEFTINW-222 500.00 1,400.00",
-            "3 04 Jul 2026 UPI/GROCER/YESB/333/Payment",
-            "UPI-333 50.00 1,350.00",
-            "End of Statement",
-            "99 05 Jul 2026 FAKE AFTER END 10.00 1,340.00",
-        ]
-    )
-    rows = parse_kotak_statement_text(text)
-    assert len(rows) == 3
-    assert rows[0].source_row == 1
-    assert rows[0].is_debit == "true"
-    assert rows[0].amount == "100.00"
-    assert "Coffee Shop" in rows[0].description
-    assert rows[1].is_debit == "false"
-    assert rows[1].amount == "500.00"
-    assert rows[2].is_debit == "true"
-    assert all(r.source_row != 99 for r in rows)
-
-
-def test_extract_slice_pdf_rows_password():
+def test_extract_statement_rows_password():
     from tracker.bank_import.errors import BankStatementPasswordError
-    from tracker.bank_import.slice_pdf import extract_slice_pdf_rows
+    from tracker.bank_import.statement import extract_statement_rows
 
     locked = _slice_pdf_bytes(password="secret")
     with pytest.raises(BankStatementPasswordError):
-        extract_slice_pdf_rows(locked)
+        extract_statement_rows(locked)
     with pytest.raises(BankStatementPasswordError):
-        extract_slice_pdf_rows(locked, password="wrong")
-    rows = extract_slice_pdf_rows(locked, password="secret")
+        extract_statement_rows(locked, password="wrong")
+    rows = extract_statement_rows(locked, password="secret").rows
     assert len(rows) == 3
     assert rows[0].is_debit == "false"
     assert rows[2].is_debit == "true"
-
-
-def test_extract_kotak_pdf_rows():
-    from tracker.bank_import.kotak_pdf import extract_kotak_pdf_rows
-
-    rows = extract_kotak_pdf_rows(_kotak_pdf_bytes())
-    assert len(rows) == 3
-    assert rows[0].transaction_date == "2026-07-02"
-    assert rows[1].amount == "500.00"
-    assert rows[1].is_debit == "false"
 
 
 async def test_preview_slice_pdf():
@@ -777,7 +645,7 @@ async def test_preview_slice_pdf():
     assert any(issue.field == "category" for issue in preview.rows[0].issues)
     assert not any(issue.field == "category" for issue in preview.rows[1].issues)
     assert preview.rows[1].is_ready is True
-    assert preview.checkable_row_count is None  # the old Slice PDF parser doesn't count
+    assert (preview.reconciled_row_count, preview.checkable_row_count) == (3, 3)
 
 async def test_preview_pdf_with_owner_password_only_needs_no_password():
     # Encrypted (is_encrypted is True) but opens with an empty user password.
@@ -807,199 +675,6 @@ async def test_preview_pdf_with_user_password_still_requires_it():
     )
     assert preview.rows == []
     assert preview.file_errors == ["Password required to open this file."]
-
-
-async def test_preview_kotak_pdf():
-    with patch(
-        "tracker.services.known_category_map",
-        new=AsyncMock(return_value={}),
-    ), patch(
-        "tracker.services.list_missing_category_names",
-        new=AsyncMock(return_value=[]),
-    ):
-        preview = await preview_transactions_import(
-            _kotak_pdf_bytes(password="bankpw"),
-            user_id=ALICE_ID,
-            bank="Kotak",
-            password="bankpw",
-            filename="kotak.pdf",
-        )
-    assert len(preview.rows) == 3
-    assert all(row.bank == "Kotak" for row in preview.rows)
-
-
-_HDFC_PAGE_1 = [
-    "HDFC BANK Statement of account Page 1 of 2",
-    "Date Narration Chq./Ref.No. ValueDt Withdrawal Deposit Closing Balance",
-    "29/09/2026 UPI-TEST SHOP-TESTSHOP@OKAXIS-NO REMARK 141930666644 29/09/2026 2,200.00 0.00 83,559.00",
-    "01/10/2026 INTEREST PAID TILL 30-SEP-2026 30/09/2026 0.00 474.00 84,033.00",
-    "08/10/2026",
-    "UPI-AMAZON PAY-AMAZONPAYBALANCELOAD@APL-",
-    "UTIB0000100-628172017916-REQUEST FROM AM",
-    "AZO",
-    "628172017916 08/10/2026 100.00 0.00 1,26,767.26",
-    "Generation Date: 01/11/2026",
-]
-_HDFC_PAGE_2 = [
-    "HDFC BANK Statement of account Page 2 of 2",
-    "09/10/2026 NEFT CR-SALARY 99 09/10/2026 0.00 50,000.00 1,76,767.26",
-    "10/10/2026 STUCK 1",
-    "line 2",
-    "line 3",
-    "line 4",
-    "line 5",
-    "line 6",
-    "line 7",
-    "line 8",
-    "line 9",
-    "11/10/2026 UPI-LATER 5 11/10/2026 10.00 0.00 1,76,757.26",
-    "**END OF STATEMENT**",
-    "12/10/2026 UPI-IGNORED 6 12/10/2026 1.00 0.00 1,76,756.26",
-]
-
-
-def _hdfc_pdf_bytes(password: str | None = None) -> bytes:
-    return _make_text_pdf(_HDFC_PAGE_1[:-1] + _HDFC_PAGE_2[1:2] + _HDFC_PAGE_2[-2:], password=password)
-
-
-def test_parse_hdfc_statement_text_pages_wraps_and_end_marker():
-    from tracker.bank_import.hdfc_pdf import parse_hdfc_statement_text
-
-    rows = parse_hdfc_statement_text(chr(10).join(_HDFC_PAGE_1 + _HDFC_PAGE_2))
-    assert len(rows) == 6
-    assert (rows[0].transaction_date, rows[0].amount, rows[0].is_debit) == (
-        "2026-09-29", "2200.00", "true",
-    )
-    assert (rows[1].amount, rows[1].is_debit) == ("474.00", "false")
-    assert "REQUEST FROM AMAZO 628172017916" in rows[2].description
-    assert rows[3].is_debit == "false"
-    assert (rows[4].amount, rows[4].is_debit) == ("", "")
-    assert rows[4].transaction_date == "2026-10-10"
-    assert rows[5].description == "UPI-LATER 5"
-
-
-def test_parse_hdfc_statement_text_no_rows():
-    from tracker.bank_import.hdfc_pdf import parse_hdfc_statement_text
-
-    with pytest.raises(BankStatementParseError):
-        parse_hdfc_statement_text("nothing here")
-
-
-def test_extract_hdfc_pdf_rows():
-    from tracker.bank_import.hdfc_pdf import extract_hdfc_pdf_rows
-
-    rows = extract_hdfc_pdf_rows(_hdfc_pdf_bytes(password="pw"), password="pw")
-    assert len(rows) == 4
-    assert rows[2].description.endswith("628172017916")
-
-
-async def test_preview_hdfc_pdf():
-    with patch(
-        "tracker.services.known_category_map",
-        new=AsyncMock(return_value={}),
-    ), patch(
-        "tracker.services.list_missing_category_names",
-        new=AsyncMock(return_value=[]),
-    ):
-        preview = await preview_transactions_import(
-            _hdfc_pdf_bytes(),
-            user_id=ALICE_ID,
-            bank="HDFC",
-            filename="hdfc.pdf",
-        )
-    assert len(preview.rows) == 4
-    assert all(row.bank == "HDFC" for row in preview.rows)
-
-
-def _sbi_pdf_bytes(password: str | None = None) -> bytes:
-    return _make_text_pdf(
-        [
-            "STATEMENT OF ACCOUNT",
-            "State Bank of India",
-            "Balance",
-            "05/03/2026 05/03/2026",
-            "DIRECT DR   0043997836858 OF",
-            "Mr TEST USER AT 02053",
-            "- 1,500.00 - 1,78,167.47",
-            "09/03/2026 09/03/2026",
-            "DEP TFR",
-            "UPI/CR/643475486685/TEST",
-            "- - 30,000.00 2,08,167.47",
-            "25/03/2026 25/03/2026 INTEREST CREDIT - - 1,279.00 2,09,447.47",
-            "27/03/2026 27/03/2026",
-            "ATM WDL   ATM CASH",
-            "- 5,000.00 - 2,04,447.47",
-            "1Page no.",
-            "Statement Summary : 01-03-2026 To 02-08-2026",
-            "Brought Forward Dr Count Cr Count",
-        ],
-        password=password,
-    )
-
-
-def test_parse_sbi_pdf_statement_text_debit_credit_and_interest():
-    from tracker.bank_import.sbi_pdf import parse_sbi_pdf_statement_text
-
-    text = "\n".join(
-        [
-            "Balance",
-            "05/03/2026 05/03/2026",
-            "DIRECT DR   0043997836858 OF",
-            "Mr TEST USER AT 02053",
-            "- 1,500.00 - 1,78,167.47",
-            "09/03/2026 09/03/2026",
-            "DEP TFR UPI/CR/123/TEST",
-            "- - 30,000.00 2,08,167.47",
-            "25/03/2026 25/03/2026 INTEREST CREDIT - - 1,279.00 2,09,447.47",
-            "Statement Summary : 01-03-2026 To 02-08-2026",
-        ]
-    )
-    rows = parse_sbi_pdf_statement_text(text)
-    assert len(rows) == 3
-    assert rows[0].transaction_date == "2026-03-05"
-    assert rows[0].amount == "1500.00"
-    assert rows[0].is_debit == "true"
-    assert "DIRECT DR" in rows[0].description
-    assert rows[1].is_debit == "false"
-    assert rows[1].amount == "30000.00"
-    assert rows[2].description == "INTEREST CREDIT"
-    assert rows[2].category == "Other Income"
-    assert rows[2].is_debit == "false"
-
-
-def test_extract_sbi_pdf_rows_password():
-    from tracker.bank_import.errors import BankStatementPasswordError
-    from tracker.bank_import.sbi_pdf import extract_sbi_pdf_rows
-
-    locked = _sbi_pdf_bytes(password="secret")
-    with pytest.raises(BankStatementPasswordError):
-        extract_sbi_pdf_rows(locked)
-    rows = extract_sbi_pdf_rows(locked, password="secret")
-    assert len(rows) == 4
-    assert rows[0].is_debit == "true"
-    assert rows[1].is_debit == "false"
-    assert rows[2].category == "Other Income"
-
-
-async def test_preview_sbi_pdf():
-    with patch(
-        "tracker.services.known_category_map",
-        new=AsyncMock(return_value={"other income": "Other Income"}),
-    ), patch(
-        "tracker.services.list_missing_category_names",
-        new=AsyncMock(return_value=[]),
-    ):
-        preview = await preview_transactions_import(
-            _sbi_pdf_bytes(),
-            user_id=ALICE_ID,
-            bank="SBI",
-            filename="sbi.pdf",
-        )
-    assert len(preview.rows) == 4
-    assert all(row.bank == "SBI" for row in preview.rows)
-    assert preview.rows[0].is_debit == "true"
-    assert preview.rows[2].category == "Other Income"
-    assert preview.rows[2].is_ready is True
 
 
 async def test_preview_flags_intra_file_duplicates():

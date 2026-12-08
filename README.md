@@ -46,7 +46,7 @@ A few parts worth a look:
 
 - **Sandboxed text-to-SQL.** The chat agent's only database access is a separate read-only connection. A randomly named temp view filters `transactions` to the signed-in user, and a SQLite authorizer refuses anything else: other tables, writes, `PRAGMA`, `ATTACH`, and look-alike CTEs. The user id comes from a context variable, never a tool argument, so the model can't choose whose data it reads. Results are capped at 200 rows. [`test_chat_agent_role.py`](backend/tests/test_chat_agent_role.py) tries to break out.
 - **Grounded insight.** The insight of the month is computed in SQL; the LLM only phrases it. If the sentence contains a number that isn't in the facts, it's thrown away and a template sentence is used instead.
-- **Statement parsers** for four banks' PDF and Excel layouts, including encrypted SBI files and multi-page Slice statements.
+- **Statement import from any bank** (PDF, Excel or CSV, password-protected files included): columns are found from their headers or the layout, and every row is checked against the statement's running balance.
 - **Category suggestions without AI.** Bank narrations are reduced to a merchant key and matched against your own past categories.
 - **Self-upgrading database.** Pending migrations run in order on startup, each in its own transaction, after backing up the file.
 - **Double-click setup** for Windows, macOS and Linux that installs Python and Node.js if they're missing, pulls updates, and upgrades the database.
@@ -193,7 +193,7 @@ GROQ_API_KEY=your_groq_key_here
 
 ## Category suggestions
 
-Statement imports (SBI, Kotak, Slice, HDFC) arrive with a blank category. The preview pre-fills it from what you have already saved, and you still review and edit every row before saving. Nothing is stored until you commit; CSV imports are unchanged.
+Statement imports (Excel, CSV or PDF, from any bank) arrive with a blank category, except interest credits, which come in as Other Income. The preview pre-fills the rest from what you have already saved, and you still review and edit every row before saving. Nothing is stored until you commit.
 
 1. **Merchant name:** the bank text (`UPI/DR/4123/SWIGGY/YESB/swiggy@ybl`) is reduced to its merchant words (`SWIGGY`).
 2. **History:** your saved transactions are read live. If one category covers at least 60% of past transactions for that merchant, it is filled in. Merchants with no history, or a split history, stay blank.

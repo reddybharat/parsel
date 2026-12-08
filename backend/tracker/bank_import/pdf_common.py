@@ -19,11 +19,6 @@ from tracker.bank_import.errors import (
 
 PDF_MAGIC = b"%PDF"
 
-_MONEY_RE = re.compile(
-    r"(?:₹|Rs\.?\s*|INR\s*)?([\d,]+\.\d{2})",
-    re.IGNORECASE,
-)
-
 _MONTHS = {
     "jan": 1,
     "feb": 2,
@@ -130,17 +125,6 @@ def parse_money(text: str) -> Decimal:
 def format_amount(value: Decimal) -> str:
     quantized = value.quantize(Decimal("0.01"))
     return f"{quantized:.2f}"
-
-
-def find_money_amounts(text: str) -> list[Decimal]:
-    """Return all money-like numbers found in text (order preserved)."""
-    amounts: list[Decimal] = []
-    for match in _MONEY_RE.finditer(text or ""):
-        try:
-            amounts.append(parse_money(match.group(1)))
-        except ValueError:
-            continue
-    return amounts
 
 
 def _iso_date(year: int, month: int, day: int) -> Optional[str]:
