@@ -23,7 +23,7 @@ INR-first personal ledger that stays on the user's machine, with conversational 
 - Guided four-step setup for new accounts: banks and opening balances, first import, categories, budgets
 - Overview dashboard: bank balance, inflow, spending, left over, projected spend, spend charts, budget cards, data freshness, insight of the month; month and bank filters
 - Searchable ledger to filter, sort, create, edit, delete, and export transactions (including by bank)
-- Bulk import of bank statements (Excel and CSV from any bank; PDF from SBI, Kotak, Slice, HDFC), with review before save
+- Bulk import of bank statements (Excel, CSV and PDF from any bank, checked against the running balance), with review before save
 - Parsel AI chat for read-only questions over transaction data (including bank-scoped totals)
 - Settings for profile, theme, password, banks, categories and budgets
 - Local accounts (register/login) with JWT-scoped per-user data

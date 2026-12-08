@@ -58,11 +58,9 @@ const WHOLE_RUPEES = 0;
 const DONE_COUNT_DELAY_MS = 300;
 const DONE_COUNT_STAGGER_MS = 80;
 
-function statementHint(bank: string, statementBanks: string[]): string {
+function statementHint(bank: string): string {
   if (!bank) return "Pick a bank first.";
-  return statementBanks.includes(bank)
-    ? `${bank} statement as Excel, CSV or PDF. Excel or CSV reads most reliably.`
-    : `${bank} statement as Excel or CSV.`;
+  return `${bank} statement as Excel, CSV or PDF. Excel or CSV reads most reliably.`;
 }
 
 function BankLogo({ bank }: { bank: string }) {
@@ -391,7 +389,6 @@ export function AddPage({
   const reviewActive = bulkStep !== "idle" && bulkStep !== "reading" && reviewRows.length > 0;
   // After an import the table stays only while rows are left to deal with.
   const rowsLeft = reviewRows.some((row) => !row.imported);
-  const statementBanks = trackerConfig?.bank_catalog ?? [];
 
   useEffect(() => {
     if (reviewRows.length === 0) return;
@@ -637,7 +634,7 @@ export function AddPage({
                           <path d="M19 3v6h6M16 24V14M12 18l4-4 4 4" />
                         </svg>
                         <b className="max-w-full truncate text-sm font-semibold">{fileName ?? "Drop a statement here"}</b>
-                        <span className="text-xs text-parsel-muted">{statementHint(importBank, statementBanks)}</span>
+                        <span className="text-xs text-parsel-muted">{statementHint(importBank)}</span>
                         <span className="inline-flex h-8 items-center gap-1.5 border border-parsel-border bg-parsel-surface px-3 text-xs font-medium">
                           <Upload className="size-3.5" aria-hidden />
                           {fileName ? "Choose another file" : "Choose file"}

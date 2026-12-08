@@ -1210,3 +1210,79 @@ async def test_preview_sbi_xlsx_fills_category_from_history():
     assert first.category == "Food"
     assert first.category_from_history
     assert first.is_ready
+
+
+def test_pdf_engine_centred_narration_belongs_to_its_row():
+    """HDFC centres a long narration on the date line; the plain text order says whose lines are whose."""
+    from tracker.bank_import.statement import parse_statement_pages
+
+    layout = (
+        "Date       Narration                 Chq./Ref.No.   Withdrawal Amt.   Deposit Amt.   Closing Balance\n"
+        "\n"
+        "01/10/26   SHOP ONE                  111            100.00            0.00           900.00\n"
+        "           LONG NAME START\n"
+        "02/10/26   LONG NAME MIDDLE          222            0.00              50.00          950.00\n"
+        "           LONG NAME END\n"
+        "           STATEMENT SUMMARY :-\n"
+        "           Opening Balance           Debits\n"
+        "           1,000.00                  100.00\n"
+    )
+    plain = (
+        "01/10/26\nSHOP ONE\n111 01/10/26 100.00 0.00 900.00\n"
+        "02/10/26\nLONG NAME START\nLONG NAME MIDDLE\nLONG NAME END\n222 02/10/26 0.00 50.00 950.00\n"
+    )
+    statement = parse_statement_pages([layout], [plain])
+    assert [(r.transaction_date, r.description, r.amount, r.is_debit) for r in statement.rows] == [
+        ("2026-10-01", "SHOP ONE", "100.00", "true"),
+        ("2026-10-02", "LONG NAME START LONG NAME MIDDLE LONG NAME END", "50.00", "false"),
+    ]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 2
+
+
+def test_pdf_engine_narration_split_across_pages_stays_with_its_row():
+    """Kotak: row number before the date, opening balance in the table, a narration line on the next page."""
+    from tracker.bank_import.statement import parse_statement_pages
+
+    header = "#   Date          Description     Chq/Ref. No.   Withdrawal (Dr.)   Deposit (Cr.)   Balance\n"
+    page1 = (
+        header
+        + "-   -             Opening Balance -              -                  -               1,000.00\n"
+        "1   01 Oct 2026   UPI/FIRST       UPI-1          100.00                             900.00\n"
+    )
+    page2 = (
+        header
+        + "\n"
+        "                  PART TWO\n"
+        "2   02 Oct 2026   UPI/SECOND      UPI-2                             50.00           950.00\n"
+    )
+    plain = "1 01 Oct 2026 UPI/FIRST UPI-1 100.00 900.00\nPART TWO\n2 02 Oct 2026 UPI/SECOND UPI-2 50.00 950.00\n"
+    statement = parse_statement_pages([page1, page2], [plain])
+    assert [r.description for r in statement.rows] == ["UPI/FIRST PART TWO", "UPI/SECOND"]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 2
+
+
+def test_pdf_engine_without_header_reads_newest_first():
+    """SBI prints no header text: the last two amounts on a dated line are amount and balance."""
+    from tracker.bank_import.statement import parse_statement_pages
+
+    layout = (
+        "05/08/2026   05/08/2026   WDL TFR      -        200.00   -        700.00\n"
+        "                          UPI/SHOP\n"
+        "01/08/2026   01/08/2026   INTEREST     -        -        100.00   900.00\n"
+        "\n"
+        "Brought Forward\n"
+        "   800.00CR\n"
+    )
+    statement = parse_statement_pages([layout], [layout])
+    assert [(r.description, r.amount, r.is_debit) for r in statement.rows] == [
+        ("WDL TFR UPI/SHOP", "200.00", "true"),
+        ("INTEREST", "100.00", "false"),
+    ]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 2
+
+
+def test_pdf_engine_rejects_text_without_rows():
+    from tracker.bank_import.statement import parse_statement_pages
+
+    with pytest.raises(BankStatementParseError):
+        parse_statement_pages(["Dear customer,\nYour card bill of 1,200.00 is due on 05/08/2026.\n"], [""])

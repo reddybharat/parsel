@@ -20,8 +20,8 @@ HEADER_SYNONYMS: dict[str, tuple[str, ...]] = {
         "narration", "description", "details", "particulars", "remarks",
         "transaction details", "transaction remarks",
     ),
-    "debit": ("withdrawal", "withdrawals", "debit", "debits", "dr"),
-    "credit": ("deposit", "deposits", "credit", "credits", "cr"),
+    "debit": ("withdrawal", "withdrawals", "withdrawal dr", "debit", "debits", "dr"),
+    "credit": ("deposit", "deposits", "deposit cr", "credit", "credits", "cr"),
     "amount": ("amount",),
     "direction": ("dr cr", "cr dr"),
     "balance": ("balance", "closing balance", "running balance", "available balance"),
@@ -29,6 +29,9 @@ HEADER_SYNONYMS: dict[str, tuple[str, ...]] = {
 
 # Normalised labels whose value (cell below, else to the right) is the balance before row 1.
 OPENING_BALANCE_LABELS = ("opening balance", "balance b f", "brought forward")
+
+# Normalised phrases that end a PDF statement's transaction table.
+STATEMENT_END_MARKERS = ("end of statement", "statement summary")
 
 DEFAULT_CATEGORY_RULES: tuple[tuple[str, str], ...] = (
     ("interest credit", "Other Income"),

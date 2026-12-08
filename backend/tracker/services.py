@@ -36,7 +36,7 @@ from tracker.bank_import import (
     read_csv_rows,
     read_excel_cells,
 )
-from tracker.bank_import.statement import ReconciledStatement
+from tracker.bank_import.statement import ReconciledStatement, extract_statement_rows
 from tracker import bank_service
 from tracker.constants import (
     BANK_HDFC,
@@ -625,7 +625,7 @@ async def _preview_from_statement_rows(
     return preview_rows, [], []
 
 
-async def _parse_cell_rows_for_preview(
+async def _parse_statement_for_preview(
     content: bytes,
     *,
     kind: str,
@@ -633,10 +633,13 @@ async def _parse_cell_rows_for_preview(
     bank: str,
     password: Optional[str],
 ) -> tuple[list[ImportPreviewRow], list[str], list[str], Optional[ReconciledStatement]]:
-    """Excel or bank CSV statement, read through the shared column mapper."""
+    """Any bank's statement: Excel or CSV through the column mapper, PDF through the generic engine."""
     try:
-        cells = read_excel_cells(content, password=password) if kind == "xlsx" else read_csv_rows(content)
-        statement = map_statement_cells(cells)
+        if kind == "pdf":
+            statement = extract_statement_rows(content, password=password)
+        else:
+            cells = read_excel_cells(content, password=password) if kind == "xlsx" else read_csv_rows(content)
+            statement = map_statement_cells(cells)
     except (BankStatementPasswordError, BankStatementParseError) as exc:
         return [], [str(exc)], [], None
     rows, errors, category_names = await _preview_from_statement_rows(
@@ -771,15 +774,15 @@ async def preview_transactions_import(
 
     kind = _detect_import_kind(filename, content)
     statement: Optional[ReconciledStatement] = None
-    if kind in ("xlsx", "csv"):
-        preview_rows, file_errors, category_names, statement = await _parse_cell_rows_for_preview(
+    if kind in ("xlsx", "csv") or bank not in (BANK_SLICE, BANK_KOTAK, BANK_HDFC, BANK_SBI):
+        preview_rows, file_errors, category_names, statement = await _parse_statement_for_preview(
             content,
             kind=kind,
             user_id=user_id,
             bank=bank,
             password=password,
         )
-    elif kind == "pdf":
+    else:
         if bank == BANK_SLICE:
             preview_rows, file_errors, category_names = (
                 await _parse_slice_pdf_rows_for_preview(
@@ -807,7 +810,7 @@ async def preview_transactions_import(
                     password=password,
                 )
             )
-        elif bank == BANK_SBI:
+        else:
             preview_rows, file_errors, category_names = (
                 await _parse_sbi_pdf_rows_for_preview(
                     content,
@@ -815,18 +818,6 @@ async def preview_transactions_import(
                     bank=bank,
                     password=password,
                 )
-            )
-        else:
-            msg = (
-                f"PDF statement import for {bank} is not supported yet. "
-                "Use the bank's Excel or CSV statement instead."
-            )
-            return ImportPreviewResponse(
-                rows=[],
-                file_errors=[msg],
-                new_categories=[],
-                valid_row_count=0,
-                errors=[msg],
             )
 
     if file_errors:
