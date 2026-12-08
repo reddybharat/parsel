@@ -32,6 +32,12 @@ export function AddCategoryForm({
       setError("Enter a category name.");
       return;
     }
+    // Client-only: POST /categories is idempotent by design (CategorySelect relies on that).
+    const existing = categories.find((item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (existing) {
+      setError(`"${existing.name}" already exists.`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

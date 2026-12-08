@@ -6,9 +6,10 @@ import { LoadingState } from "@/components/feedback/LoadingState";
 import { CategoryLimits, MAX_MONTHLY_BUDGET } from "@/components/settings/CategoryLimits";
 import { SetupLayout } from "@/components/setup/SetupLayout";
 import { Button } from "@/components/ui/button";
-import { FieldLabel } from "@/components/ui/field";
+import { FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { trackerConfigQueryOptions } from "@/lib/trackerConfigQuery";
+import { cn } from "@/lib/utils";
 import type { Category } from "@/lib/types";
 
 const BUDGET_ROUND_TO = 500;
@@ -40,6 +41,7 @@ export function SetupBudgetsPage(): JSX.Element {
   const [applied, setApplied] = useState({ income: "", previous: "" });
   const suggestions = suggestionsFor(categories, applied.income);
   const previousSuggestions = suggestionsFor(categories, applied.previous);
+  const incomeError = applied.income.trim() && !(Number(applied.income) > 0) ? "Enter an amount above ₹0." : null;
 
   function applyIncome(): void {
     setApplied((current) => (current.income === income ? current : { income, previous: current.income }));
@@ -79,9 +81,15 @@ export function SetupBudgetsPage(): JSX.Element {
             onKeyDown={(e) => {
               if (e.key === "Enter") applyIncome();
             }}
-            aria-describedby="setup-income-hint"
-            className="max-sm:h-11"
+            aria-invalid={incomeError ? true : undefined}
+            aria-describedby={incomeError ? "setup-income-hint setup-income-error" : "setup-income-hint"}
+            className={cn("max-sm:h-11", incomeError && "border-destructive")}
           />
+          {incomeError ? (
+            <FieldError id="setup-income-error" className="text-xs">
+              {incomeError}
+            </FieldError>
+          ) : null}
         </div>
         <p id="setup-income-hint" className="text-[13px] text-parsel-muted">
           We use this only to suggest a starting budget for each category. It isn't saved, and you

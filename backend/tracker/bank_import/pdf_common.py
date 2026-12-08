@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
-from pypdf import PdfReader
+from pypdf import PasswordType, PdfReader
 from pypdf.errors import FileNotDecryptedError, PdfReadError
 
 from tracker.bank_import.errors import (
@@ -74,14 +74,21 @@ def extract_pdf_text_pages(
         ) from exc
 
     if reader.is_encrypted:
-        if not (password or "").strip():
-            raise BankStatementPasswordError("Password required to open this file.")
+        # Owner-password-only PDFs report is_encrypted but open with an empty user password.
         try:
-            result = reader.decrypt(password.strip())
-        except Exception as exc:
-            raise BankStatementPasswordError("Incorrect password.") from exc
-        if result == 0:
-            raise BankStatementPasswordError("Incorrect password.")
+            opened = reader.decrypt("") != PasswordType.NOT_DECRYPTED
+        except Exception:
+            # Unsupported encryption fails the same way with a real password; that path reports it.
+            opened = False
+        if not opened:
+            if not (password or "").strip():
+                raise BankStatementPasswordError("Password required to open this file.")
+            try:
+                result = reader.decrypt(password.strip())
+            except Exception as exc:
+                raise BankStatementPasswordError("Incorrect password.") from exc
+            if result == 0:
+                raise BankStatementPasswordError("Incorrect password.")
 
     try:
         pages: list[str] = []

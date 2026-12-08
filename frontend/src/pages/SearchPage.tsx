@@ -298,7 +298,7 @@ export function SearchPage() {
   const firstLoad = isPending;
 
   return (
-    <div className="flex h-full w-full min-h-0 flex-col gap-1.5 overflow-hidden">
+    <div className="flex h-full w-full min-h-0 flex-col gap-1.5">
       {actionError ? (
         <StatusAlert
           variant="error"

@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Pencil, Plus } from "lucide-react";
+import { Check, Pencil, Plus } from "lucide-react";
 
 import { createBank, fetchBankSetup } from "@/api/tracker";
 import { BankPicker, OTHER_BANK } from "@/components/settings/BankPicker";
@@ -16,7 +16,24 @@ import { formatInrAmount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ProfileBank } from "@/lib/types";
 
-type BankFormError = { field: "balance" | null; message: string };
+type FormErrors = Partial<Record<"name" | "balance" | "month", string>>;
+
+const FIELD_IDS: Record<keyof FormErrors, string> = {
+  name: "setup-bank-other",
+  balance: "setup-balance",
+  month: "setup-month",
+};
+
+function formErrors(name: string, balance: string, month: string): FormErrors {
+  const errors: FormErrors = {};
+  const value = Number(balance);
+  if (!name) errors.name = "Enter the bank name.";
+  if (!balance.trim()) errors.balance = OPENING_BALANCE_REQUIRED;
+  else if (!Number.isFinite(value) || value < 0) errors.balance = "Opening balance must be zero or more.";
+  if (!month) errors.month = "Choose an opening month.";
+  else if (month > currentMonthValue()) errors.month = "Opening month can't be in the future.";
+  return errors;
+}
 
 export function BankSetupPage() {
   const navigate = useNavigate();
@@ -38,7 +55,9 @@ export function BankSetupPage() {
     opening_balance: "",
     opening_month: currentMonthValue(),
   });
-  const [error, setError] = useState<BankFormError | null>(null);
+  // Server failures (such as a duplicate bank); field problems come from formErrors.
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<ProfileBank | null>(null);
   const [justAdded, setJustAdded] = useState<string | null>(null);
@@ -49,38 +68,39 @@ export function BankSetupPage() {
   const bankName =
     selectedBank === OTHER_BANK ? form.other_name.trim().replace(/\s+/g, " ") : selectedBank;
 
+  const errors = formErrors(bankName, form.opening_balance, form.opening_month);
+  const firstError = Object.keys(errors)[0] as keyof FormErrors | undefined;
+  const typed = form.opening_balance.trim() !== "";
+  // A blank form stays quiet; errors show once a balance is typed or after an Add attempt.
+  const shownErrors: FormErrors = typed || attempted ? errors : {};
+  const shownError = firstError ? shownErrors[firstError] : undefined;
+
+  function updateForm(patch: Partial<typeof form>): void {
+    setForm((prev) => ({ ...prev, ...patch }));
+    setServerError(null);
+  }
+
   async function handleAdd(): Promise<boolean> {
-    const balance = Number(form.opening_balance);
-    if (!bankName) {
-      setError({ field: null, message: "Enter the bank name." });
-      return false;
-    }
-    if (!form.opening_balance.trim() || !Number.isFinite(balance) || balance < 0) {
-      setError({
-        field: "balance",
-        message: form.opening_balance.trim() ? "Opening balance must be zero or more." : OPENING_BALANCE_REQUIRED,
-      });
-      document.getElementById("setup-balance")?.focus();
-      return false;
-    }
-    if (!form.opening_month) {
-      setError({ field: null, message: "Please choose an opening month." });
+    if (firstError) {
+      setAttempted(true);
+      document.getElementById(FIELD_IDS[firstError])?.focus();
       return false;
     }
     setBusy(true);
-    setError(null);
+    setServerError(null);
     try {
       const created: ProfileBank = await createBank({
         bank: bankName,
-        opening_balance: balance,
+        opening_balance: Number(form.opening_balance),
         opening_month: form.opening_month,
       });
       setProfileBanks([...banks, created]);
       setJustAdded(created.bank);
       setForm({ bank: "", other_name: "", opening_balance: "", opening_month: currentMonthValue() });
+      setAttempted(false);
       return true;
     } catch (err) {
-      setError({ field: null, message: err instanceof Error ? err.message : "Could not add bank." });
+      setServerError(err instanceof Error ? err.message : "Could not add bank.");
       return false;
     } finally {
       setBusy(false);
@@ -93,16 +113,16 @@ export function BankSetupPage() {
   }
 
   const hasBank = banks.some((b) => b.is_active);
-  const typed = form.opening_balance.trim() !== "";
-  const canContinue = hasBank || typed;
+  // A typed bank is added on Continue, so it must be valid; otherwise an existing bank is enough.
+  const canContinue = typed ? !firstError : hasBank;
 
   async function handleContinue(): Promise<void> {
     if (typed && !(await handleAdd())) return;
     navigate("/setup/import");
   }
 
-  const balanceError = error?.field === "balance" ? error.message : null;
-  const typedBalance = Number(form.opening_balance);
+  const balanceError = shownErrors.balance;
+  const monthError = shownErrors.month;
 
   return (
     <SetupLayout
@@ -110,14 +130,23 @@ export function BankSetupPage() {
       description="Your total bank balance starts from each bank's opening balance, plus your transactions. Add at least one bank."
       columnClassName="max-w-xl"
       hint={
-        typed && bankName && Number.isFinite(typedBalance) && typedBalance >= 0
-          ? `Continue adds ${bankName} · ${formatInrAmount(typedBalance)} and moves on.`
-          : hasBank
-            ? `${banks.length} bank${banks.length === 1 ? "" : "s"} added.`
-            : "Add a bank to continue."
+        typed && shownError ? (
+          <span className="text-destructive">{shownError}</span>
+        ) : typed ? (
+          `Continue also adds ${bankName} · ${formatInrAmount(Number(form.opening_balance))}.`
+        ) : hasBank ? (
+          `${banks.length} bank${banks.length === 1 ? "" : "s"} added · add another, or Continue.`
+        ) : (
+          "Add at least one bank to continue."
+        )
       }
       actions={
-        <Button type="button" disabled={!canContinue || busy} onClick={() => void handleContinue()}>
+        <Button
+          type="button"
+          variant={hasBank ? "default" : "outline"}
+          disabled={!canContinue || busy}
+          onClick={() => void handleContinue()}
+        >
           Continue
         </Button>
       }
@@ -136,11 +165,7 @@ export function BankSetupPage() {
                   type="button"
                   className="press border border-parsel-border px-3 py-1 text-xs text-parsel-neutral [--press:0.96] hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
                   onClick={() =>
-                    setForm((prev) =>
-                      catalog.includes(name)
-                        ? { ...prev, bank: name }
-                        : { ...prev, bank: OTHER_BANK, other_name: name },
-                    )
+                    updateForm(catalog.includes(name) ? { bank: name } : { bank: OTHER_BANK, other_name: name })
                   }
                 >
                   {name}
@@ -151,12 +176,22 @@ export function BankSetupPage() {
       )}
 
       {banks.length > 0 && (
-        <ul className="mt-6 divide-y divide-parsel-border border border-parsel-border bg-parsel-surface">
+        <div className="mt-6">
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-parsel-muted">
+          Your banks · {banks.length}
+        </p>
+        <ul className="divide-y divide-parsel-border border border-parsel-border bg-parsel-surface">
           {banks.map((bank) => (
             // A just-added bank opens in place and flashes once.
             <li key={bank.bank} className={cn(bank.bank === justAdded && "open-in")}>
-              <div className={cn("flex items-center justify-between gap-3 px-3.5 py-3", bank.bank === justAdded && "flash")}>
-              <div className="min-w-0">
+              <div className={cn("flex items-center gap-3 px-3.5 py-3", bank.bank === justAdded && "flash")}>
+              <span
+                aria-hidden
+                className="grid size-[22px] shrink-0 place-items-center bg-parsel-nav-active-bg text-parsel-nav-active-text"
+              >
+                <Check className="size-3" strokeWidth={3} />
+              </span>
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-parsel-neutral">{bank.bank}</p>
                 <p className="text-xs text-parsel-muted">
                   {formatInrAmount(bank.opening_balance)} as of{" "}
@@ -178,6 +213,7 @@ export function BankSetupPage() {
             </li>
           ))}
         </ul>
+        </div>
       )}
 
       <form
@@ -203,8 +239,9 @@ export function BankSetupPage() {
           available={available}
           bank={selectedBank}
           otherName={form.other_name}
-          onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+          onChange={updateForm}
           disabled={busy}
+          nameError={shownErrors.name}
         />
         <div className="grid items-start gap-3 sm:grid-cols-2">
           <Field data-invalid={balanceError ? true : undefined}>
@@ -216,10 +253,7 @@ export function BankSetupPage() {
               step="0.01"
               inputMode="decimal"
               value={form.opening_balance}
-              onChange={(e) => {
-                setForm((prev) => ({ ...prev, opening_balance: e.target.value }));
-                if (balanceError) setError(null);
-              }}
+              onChange={(e) => updateForm({ opening_balance: e.target.value })}
               disabled={busy}
               aria-invalid={balanceError ? true : undefined}
               aria-describedby={balanceError ? "setup-balance-hint setup-balance-error" : "setup-balance-hint"}
@@ -233,30 +267,41 @@ export function BankSetupPage() {
           </Field>
           {/* Under the balance on phones; one line under both fields on wider screens. */}
           <FieldDescription id="setup-balance-hint" className="text-xs sm:order-last sm:col-span-2">
-            Use the balance on the 1st of the earliest month you'll import — it's near the top of that
-            month's statement.
+            Use the balance on the 1st of the earliest month you'll import. It's printed near the top of
+            that month's statement.
           </FieldDescription>
-          <Field>
+          <Field data-invalid={monthError ? true : undefined}>
             <FieldLabel htmlFor="setup-month">Opening month</FieldLabel>
             <Input
               id="setup-month"
               type="month"
+              max={currentMonthValue()}
               value={form.opening_month}
-              onChange={(e) => setForm((prev) => ({ ...prev, opening_month: e.target.value }))}
+              onChange={(e) => updateForm({ opening_month: e.target.value })}
               disabled={busy}
-              aria-describedby="setup-balance-hint"
+              aria-invalid={monthError ? true : undefined}
+              aria-describedby={monthError ? "setup-balance-hint setup-month-error" : "setup-balance-hint"}
+              className={cn(monthError && "border-destructive")}
             />
+            {monthError ? (
+              <FieldError id="setup-month-error" className="text-xs">
+                {monthError}
+              </FieldError>
+            ) : null}
           </Field>
         </div>
-        {error && !error.field ? (
+        {serverError ? (
           <p role="alert" className="text-sm text-destructive">
-            {error.message}
+            {serverError}
           </p>
         ) : null}
-        <Button type="submit" variant={hasBank ? "outline" : "default"} className="w-full max-sm:h-11" busy={busy}>
-          {busy ? null : <Plus className="size-4" aria-hidden />}
-          {busy ? "Adding…" : "Add bank"}
-        </Button>
+        <div className="grid gap-2">
+          <Button type="submit" variant={hasBank ? "outline" : "default"} className="w-full max-sm:h-11" busy={busy}>
+            {busy ? null : <Plus className="size-4" aria-hidden />}
+            {busy ? "Adding…" : `Add ${bankName || "this bank"} to my banks`}
+          </Button>
+          <p className="text-center text-xs text-parsel-muted">You can add more banks after this one.</p>
+        </div>
       </form>
 
       <EditBankDrawer bank={editing} onClose={() => setEditing(null)} />

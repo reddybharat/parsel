@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 
 import { ParselMark } from "@/components/brand/ParselMark";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ export const SETUP_STEPS = [
  * content column, and a footer with a hint on the left and the step's actions on the right.
  * `columnClassName` sets the column width; add `min-h-0` to bound its height instead of
  * letting the page scroll (the import step's review table scrolls inside itself).
+ * Steps after the first get a Back button; `onBack` replaces its plain navigation.
  */
 export function SetupLayout({
   title,
@@ -31,6 +33,7 @@ export function SetupLayout({
   hint,
   actions,
   columnClassName,
+  onBack,
   children,
 }: {
   title: string;
@@ -38,6 +41,7 @@ export function SetupLayout({
   hint: ReactNode;
   actions: ReactNode;
   columnClassName: string;
+  onBack?: () => void;
   children: ReactNode;
 }): JSX.Element {
   const { pathname } = useLocation();
@@ -165,6 +169,16 @@ export function SetupLayout({
             {hint}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 sm:shrink-0 sm:flex-nowrap max-sm:[&>*]:h-11 max-sm:[&>*]:flex-1">
+            {current > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={onBack ?? (() => navigate(SETUP_STEPS[current - 1].path))}
+              >
+                <ArrowLeft aria-hidden />
+                Back
+              </Button>
+            ) : null}
             {actions}
           </div>
         </div>
