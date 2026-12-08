@@ -454,7 +454,7 @@ export function AddPage({
               </p>
             </div>
           )}
-          <section className={cn("p-6 md:p-8", reviewActive && "flex min-h-0 flex-1 flex-col")}>
+          <section className={cn(reviewActive ? "flex min-h-0 flex-1 flex-col p-4" : "p-6 md:p-8")}>
             <FieldGroup className={cn(reviewActive && "min-h-0 flex-1 gap-4")}>
               {reviewActive ? null : (
                 <>
@@ -677,7 +677,8 @@ export function AddPage({
               ) : null}
 
               {reviewActive && (rowsLeft || !summary) ? (
-                <div className="fade-up flex min-h-0 flex-1 flex-col gap-3 border border-parsel-border p-4">
+                // One card around the review: a second bordered box here only took width from the table.
+                <div className="fade-up flex min-h-0 flex-1 flex-col gap-3">
                   {summary ? (
                     <ImportDone summary={summary} showLedgerLink={!setup} onAgain={resetBulkPreview} />
                   ) : null}

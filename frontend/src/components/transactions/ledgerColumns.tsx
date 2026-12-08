@@ -143,7 +143,7 @@ export function createLedgerColumns({
       id: "actions",
       enableSorting: false,
       enableHiding: false,
-      meta: { width: "5.25rem", skeletonWidth: "3rem", stickyRight: true },
+      meta: { width: "5.25rem", skeletonWidth: "3rem", sticky: { side: "right", divider: true } },
       header: () => <span className="sr-only">Actions</span>,
       cell: ({ row }) => {
         const label = `${row.original.category} on ${row.original.transaction_date}`;

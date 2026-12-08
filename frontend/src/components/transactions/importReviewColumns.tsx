@@ -15,6 +15,9 @@ import type { Category } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const DESCRIPTION_MIN_PX = 28; // matches h-7
+/** Widths of the pinned edge columns, also used as the offsets of the columns pinned beside them. */
+const SELECT_WIDTH = "2rem";
+const ACTIONS_WIDTH = "2.25rem";
 
 function ImportDescriptionField({
   value,
@@ -35,8 +38,20 @@ function ImportDescriptionField({
     if (!expanded) return;
     const el = ref.current;
     if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${Math.max(el.scrollHeight, DESCRIPTION_MIN_PX)}px`;
+    const fit = () => {
+      el.style.height = "0px";
+      el.style.height = `${Math.max(el.scrollHeight, DESCRIPTION_MIN_PX)}px`;
+    };
+    fit();
+    // The column's width follows the window, so refit when it changes (not on our own height changes).
+    let width = el.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return;
+      width = el.offsetWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [expanded, value]);
 
   if (!expanded) {
@@ -113,9 +128,18 @@ function fieldInputClass(issue?: ImportFieldIssue) {
 /** Static cell text sits on the same baseline as the h-7 inline editors beside it. */
 const staticCellClass = "flex h-7 items-center";
 
+type AmountSide = "debit" | "credit";
+
+/** Which of the Debit/Credit columns holds the amount; null until the row says. */
+function amountSide(row: EditableImportRow): AmountSide | null {
+  const raw = row.is_debit.trim().toLowerCase();
+  if (!raw) return null;
+  return ["false", "f", "0", "no", "n"].includes(raw) ? "credit" : "debit";
+}
+
 const FIELD_LABELS: Record<string, string> = {
   transaction_date: "Date",
-  is_debit: "Type",
+  is_debit: "Debit/Credit",
   category: "Category",
   amount: "Amount",
   payment_method: "Method",
@@ -182,12 +206,57 @@ export function createImportReviewColumns({
   onApproveNewCategory: (sourceRow: number) => void;
   onRemoveRow?: (sourceRow: number) => void;
 }): ColumnDef<EditableImportRow>[] {
+  // Bank-statement layout: the amount sits under Debit or Credit, and typing in one moves it there.
+  const amountColumn = (side: AmountSide, label: string): ColumnDef<EditableImportRow> => ({
+    id: side,
+    meta: { label, align: "right", width: "6rem", skeletonWidth: "60%" },
+    header: () => (
+      <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">{label}</span>
+    ),
+    cell: ({ row }) => {
+      const current = amountSide(row.original);
+      // Until debit or credit is known, both columns show the amount and are flagged; the message shows once, under Debit.
+      const shown = current === side || current === null;
+      const issue =
+        current === null
+          ? fieldIssue(row.original, "is_debit")
+          : (fieldIssue(row.original, "amount") ?? fieldIssue(row.original, "is_debit"));
+      const showMessage = current === side || (current === null && side === "debit");
+      return (
+        <FieldShell
+          issue={showMessage ? issue : undefined}
+          className="text-right [&>p]:justify-end"
+        >
+          <Input
+            value={shown ? row.original.amount : ""}
+            onChange={(e) =>
+              onRowChange(row.original.source_row, {
+                amount: e.target.value,
+                is_debit: side === "debit" ? "true" : "false",
+              })
+            }
+            disabled={row.original.imported}
+            className={cn(
+              fieldInputClass(shown ? issue : undefined),
+              "tabular-nums text-right",
+              current === side &&
+                (side === "debit" ? "text-parsel-outflow" : "text-parsel-inflow"),
+            )}
+            inputMode="decimal"
+            aria-invalid={Boolean(shown && issue)}
+            aria-label={rowLabel(label, row.original)}
+          />
+        </FieldShell>
+      );
+    },
+  });
+
   return [
     {
       id: "select",
       enableSorting: false,
       enableHiding: false,
-      meta: { width: "2.25rem", skeletonWidth: "1rem" },
+      meta: { width: SELECT_WIDTH, skeletonWidth: "1rem", sticky: { side: "left" } },
       header: ({ table }) => {
         const eligible = table.getRowModel().rows.filter((row) => isRowSelectable(row.original));
         const selectedEligible = eligible.filter((row) => row.getIsSelected());
@@ -222,18 +291,9 @@ export function createImportReviewColumns({
       ),
     },
     {
-      accessorKey: "source_row",
-      meta: { label: "Row", width: "3rem", skeletonWidth: "2rem" },
-      header: () => <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Row</span>,
-      cell: ({ row }) => (
-        <span className={cn(staticCellClass, "tabular-nums text-parsel-muted")}>
-          {row.original.source_row}
-        </span>
-      ),
-    },
-    {
       accessorKey: "transaction_date",
-      meta: { label: "Date", width: "8.5rem", skeletonWidth: "5rem" },
+      // Fixed: the picker always shows an icon and dd/mm/yyyy.
+      meta: { label: "Date", width: "7.75rem", skeletonWidth: "5rem", sticky: { side: "left", offset: SELECT_WIDTH } },
       header: () => <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Date</span>,
       cell: ({ row }) => {
         const issue = fieldIssue(row.original, "transaction_date");
@@ -258,47 +318,8 @@ export function createImportReviewColumns({
       },
     },
     {
-      accessorKey: "is_debit",
-      meta: { label: "Type", width: "7rem", skeletonWidth: "4rem" },
-      header: () => <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Type</span>,
-      cell: ({ row }) => {
-        const issue = fieldIssue(row.original, "is_debit");
-        const raw = row.original.is_debit.trim().toLowerCase();
-        const typeValue = !raw
-          ? ""
-          : ["false", "f", "0", "no", "n"].includes(raw)
-            ? "credit"
-            : "debit";
-        return (
-          <FieldShell issue={issue}>
-            <NativeSelect
-              size="xs"
-              value={typeValue}
-              onChange={(e) =>
-                onRowChange(row.original.source_row, {
-                  is_debit:
-                    e.target.value === "debit"
-                      ? "true"
-                      : e.target.value === "credit"
-                        ? "false"
-                        : "",
-                })
-              }
-              disabled={row.original.imported}
-              aria-invalid={Boolean(issue)}
-              aria-label={rowLabel("Type", row.original)}
-            >
-              <NativeSelectOption value="">Type</NativeSelectOption>
-              <NativeSelectOption value="debit">Debit</NativeSelectOption>
-              <NativeSelectOption value="credit">Credit</NativeSelectOption>
-            </NativeSelect>
-          </FieldShell>
-        );
-      },
-    },
-    {
       accessorKey: "category",
-      meta: { label: "Category", width: "11rem", skeletonWidth: "70%" },
+      meta: { label: "Category", width: "9.5rem", skeletonWidth: "70%" },
       header: () => (
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Category</span>
       ),
@@ -352,40 +373,26 @@ export function createImportReviewColumns({
       },
     },
     {
-      accessorKey: "amount",
-      meta: { label: "Amount", align: "right", width: "6.5rem", skeletonWidth: "60%" },
+      accessorKey: "description",
+      // No width: Description takes whatever the fixed columns leave.
+      meta: { label: "Description", skeletonWidth: "85%" },
       header: () => (
-        <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Amount</span>
-      ),
-      cell: ({ row }) => {
-        const issue = fieldIssue(row.original, "amount");
-        return (
-          <FieldShell issue={issue} className="text-right [&>p]:justify-end">
-            <Input
-              value={row.original.amount}
-              onChange={(e) => onRowChange(row.original.source_row, { amount: e.target.value })}
-              disabled={row.original.imported}
-              className={cn(fieldInputClass(issue), "tabular-nums text-right")}
-              inputMode="decimal"
-              aria-invalid={Boolean(issue)}
-              aria-label={rowLabel("Amount", row.original)}
-            />
-          </FieldShell>
-        );
-      },
-    },
-    {
-      accessorKey: "bank",
-      meta: { label: "Bank", width: "5.5rem", skeletonWidth: "50%" },
-      header: () => (
-        <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Bank</span>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Description</span>
       ),
       cell: ({ row }) => (
-        <span className={cn(staticCellClass, "text-xs text-parsel-neutral")}>
-          {row.original.bank || "—"}
-        </span>
+        <ImportDescriptionField
+          value={row.original.description ?? ""}
+          label={rowLabel("Description", row.original)}
+          expanded={!row.original.imported && !row.original.is_ready}
+          disabled={row.original.imported}
+          onChange={(next) =>
+            onRowChange(row.original.source_row, { description: next })
+          }
+        />
       ),
     },
+    amountColumn("debit", "Debit"),
+    amountColumn("credit", "Credit"),
     {
       accessorKey: "payment_method",
       meta: { label: "Method", width: "7.5rem", skeletonWidth: "60%" },
@@ -420,26 +427,14 @@ export function createImportReviewColumns({
       },
     },
     {
-      accessorKey: "description",
-      meta: { label: "Description", width: "18rem", skeletonWidth: "85%" },
-      header: () => (
-        <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Description</span>
-      ),
-      cell: ({ row }) => (
-        <ImportDescriptionField
-          value={row.original.description ?? ""}
-          label={rowLabel("Description", row.original)}
-          expanded={!row.original.imported && !row.original.is_ready}
-          disabled={row.original.imported}
-          onChange={(next) =>
-            onRowChange(row.original.source_row, { description: next })
-          }
-        />
-      ),
-    },
-    {
       id: "status",
-      meta: { label: "Status", width: "7.5rem", skeletonWidth: "4rem" },
+      // Fits "✓ Imported"; pinned so it stays in view when a narrow window scrolls sideways.
+      meta: {
+        label: "Status",
+        width: "5rem",
+        skeletonWidth: "4rem",
+        sticky: { side: "right", offset: onRemoveRow ? ACTIONS_WIDTH : undefined },
+      },
       header: () => (
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Status</span>
       ),
@@ -509,7 +504,7 @@ export function createImportReviewColumns({
             id: "actions",
             enableSorting: false,
             enableHiding: false,
-            meta: { width: "2.25rem" },
+            meta: { width: ACTIONS_WIDTH, sticky: { side: "right" } },
             header: () => <span className="sr-only">Remove</span>,
             cell: ({ row }) =>
               row.original.imported ? (

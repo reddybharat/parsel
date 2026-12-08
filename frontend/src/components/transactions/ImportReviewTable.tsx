@@ -199,11 +199,11 @@ export function ImportReviewTable({
         // Fixed layout so the per-column widths hold instead of being resized by cell content.
         // Top-aligned cells keep inputs on one line when a row shows an inline error below a field.
         // Tighter gutters than the read-only tables: every cell here holds a control already padded.
+        // The min width keeps Description usable; past it the table scrolls sideways with its edges pinned.
+        // It fits a 1024px window, scrollbar included.
         className={cn(
-          "min-h-0 flex-1 [&_table]:table-fixed",
+          "min-h-0 flex-1 [&_table]:table-fixed [&_table]:min-w-[900px]",
           "[&_th]:h-8 [&_th]:px-1.5 [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:align-top",
-          "[&_th:first-child]:pl-3 [&_td:first-child]:pl-3",
-          "[&_th:last-child]:pr-3 [&_td:last-child]:pr-3",
           "[&_td]:transition-opacity [&_td]:duration-150",
         )}
         empty={

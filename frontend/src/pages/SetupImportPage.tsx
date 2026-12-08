@@ -33,8 +33,9 @@ export function SetupImportPage(): JSX.Element {
   return (
     <SetupLayout
       title="Import a statement"
-      // Only the review table needs a bounded height (it scrolls inside itself); on phones the page scrolls.
-      columnClassName={reviewRows.length > 0 ? "max-w-6xl sm:min-h-0" : "max-w-6xl"}
+      // While reviewing, the table takes the full width and a bounded height (it scrolls inside
+      // itself); on phones the page scrolls.
+      columnClassName={reviewRows.length > 0 ? "sm:min-h-0" : "max-w-6xl"}
       hint="You can import any time later from Import Data."
       onBack={() => leaveTo(PREVIOUS_STEP)}
       actions={
