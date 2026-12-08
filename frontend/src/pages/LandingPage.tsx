@@ -255,7 +255,7 @@ function Hero() {
             className="landing-enter mt-10 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-parsel-muted max-sm:flex-col max-sm:items-start"
             style={{ "--d": 2 } as CSSProperties}
           >
-            {["Runs on your computer", "One SQLite file", "SBI · Kotak · Slice · HDFC"].map((fact) => (
+            {["Runs on your computer", "One SQLite file", "Any bank's statement"].map((fact) => (
               <li key={fact} className="flex items-center gap-2 before:size-1 before:shrink-0 before:bg-parsel-primary">
                 {fact}
               </li>

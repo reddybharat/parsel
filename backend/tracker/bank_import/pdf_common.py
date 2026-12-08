@@ -138,11 +138,11 @@ def _iso_date(year: int, month: int, day: int) -> Optional[str]:
 
 def parse_mon_date(text: str) -> Optional[str]:
     """
-    Parse dates like ``19 Jul '26``, ``02 Jul 2026`` or ``05-Oct-2026`` to ISO YYYY-MM-DD.
+    Parse dates like ``19 Jul '26``, ``02 Jul 2026``, ``05-Oct-2026`` or ``01/Jan/2026`` to ISO YYYY-MM-DD.
     """
     text = (text or "").strip()
     match = re.match(
-        r"^(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s-]+['’]?(\d{4}|\d{2})$",
+        r"^(\d{1,2})[\s/-]+([A-Za-z]{3,9})[\s/-]+['’]?(\d{4}|\d{2})$",
         text,
     )
     if not match:

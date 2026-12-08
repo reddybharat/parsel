@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="IDFC FIRST">
+  <!-- Official mark from Wikimedia Commons: File:Logo_of_IDFC_First_Bank.svg -->
+  <circle cx="32" cy="32" r="32" fill="#9d1d27"/>
+  <g transform="translate(32 32) scale(0.6802) translate(-35.49 -35.50)">
+    <path fill="#ffffff" fill-rule="evenodd" d="M 15.367188 15.367188 L 55.625 15.367188 L 55.625 55.636719 L 15.363281 55.636719 Z M 59.015625 11.976562 L 11.972656 11.976562 L 11.972656 59.023438 L 59.015625 59.023438 Z M 59.015625 11.976562"/>
+    <path fill="#ffffff" fill-rule="evenodd" d="M 19.671875 27.375 L 51.320312 27.375 L 51.320312 19.675781 L 19.671875 19.675781 Z M 19.671875 51.324219 L 27.371094 51.324219 L 27.371094 43.625 L 19.671875 43.625 Z M 19.671875 39.347656 L 39.34375 39.347656 L 39.34375 31.652344 L 19.671875 31.652344 Z"/>
+  </g>
+</svg>

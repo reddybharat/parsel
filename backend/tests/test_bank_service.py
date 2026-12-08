@@ -28,6 +28,8 @@ def test_validate_bank_name_accepts_catalog_custom_and_rejects_others():
     assert bank_service.validate_bank_name("SBI") == "SBI"
     assert bank_service.validate_bank_name(" Kotak ") == "Kotak"
     assert bank_service.validate_bank_name("sbi") == "SBI"
+    assert bank_service.validate_bank_name("icici") == "ICICI"
+    assert bank_service.validate_bank_name("idfc first") == "IDFC FIRST"
     assert bank_service.validate_bank_name("  HDFC   Bank ") == "HDFC Bank"
     with pytest.raises(ValueError, match="at most 40"):
         bank_service.validate_bank_name("x" * 41)
@@ -101,11 +103,11 @@ async def _add(user_id: uuid.UUID, bank: str) -> bank_service.UserBankInfo:
 
 async def test_custom_and_catalog_banks_saved_and_listed_catalog_first(real_user):
     assert (await _add(real_user, "sbi")).bank == "SBI"
-    assert (await _add(real_user, "ICICI")).bank == "ICICI"
-    assert (await _add(real_user, "Axis")).bank == "Axis"
+    assert (await _add(real_user, "Canara")).bank == "Canara"
+    assert (await _add(real_user, "Bandhan")).bank == "Bandhan"
     assert (await _add(real_user, "Kotak")).bank == "Kotak"
     assert await bank_service.list_profile_bank_names(real_user) == [
-        "SBI", "Kotak", "Axis", "ICICI",
+        "SBI", "Kotak", "Bandhan", "Canara",
     ]
     with pytest.raises(ValueError, match="at most 40"):
         await _add(real_user, "x" * 41)
@@ -113,7 +115,7 @@ async def test_custom_and_catalog_banks_saved_and_listed_catalog_first(real_user
 
 async def test_unregistered_suggestions_stay_catalog_only(real_user):
     async with get_connection() as session:
-        for bank in ("ICICI", "Slice"):
+        for bank in ("Canara", "Slice"):
             session.add(
                 Transaction(
                     id=uuid.uuid4(), user_id=real_user, amount=1, is_debit=True,
@@ -124,17 +126,17 @@ async def test_unregistered_suggestions_stay_catalog_only(real_user):
 
 
 async def test_transaction_requires_custom_bank_on_profile(real_user):
-    await _add(real_user, "ICICI")
-    assert await bank_service.assert_bank_writable(real_user, "  ICICI ") == "ICICI"
+    await _add(real_user, "Canara")
+    assert await bank_service.assert_bank_writable(real_user, "  Canara ") == "Canara"
     with pytest.raises(ValueError, match="not an active bank"):
-        await bank_service.assert_bank_writable(real_user, "Axis")
+        await bank_service.assert_bank_writable(real_user, "Bandhan")
 
 
 async def test_bank_filter_returns_custom_bank_rows(real_user):
-    await _add(real_user, "ICICI")
+    await _add(real_user, "Canara")
     await _add(real_user, "SBI")
     async with get_connection() as session:
-        for bank in ("ICICI", "SBI"):
+        for bank in ("Canara", "SBI"):
             session.add(
                 Transaction(
                     id=uuid.uuid4(), user_id=real_user, amount=10, is_debit=True,
@@ -142,14 +144,14 @@ async def test_bank_filter_returns_custom_bank_rows(real_user):
                     description=f"on {bank}",
                 )
             )
-    overview = await get_dashboard_overview(user_id=real_user, banks=[" ICICI"])
-    assert [item["bank"] for item in overview["recent"]["items"]] == ["ICICI"]
+    overview = await get_dashboard_overview(user_id=real_user, banks=[" Canara"])
+    assert [item["bank"] for item in overview["recent"]["items"]] == ["Canara"]
 
 
 async def test_pdf_import_for_custom_bank_reads_its_layout(real_user):
     from test_transaction_import import _make_text_pdf
 
-    await _add(real_user, "ICICI")
+    await _add(real_user, "Canara")
     pdf = _make_text_pdf(
         [
             "S No.   Transaction Date   Transaction Remarks   Withdrawal Amount (INR )   Deposit Amount (INR )   Balance (INR )",
@@ -162,30 +164,30 @@ async def test_pdf_import_for_custom_bank_reads_its_layout(real_user):
         ]
     )
     preview = await preview_transactions_import(
-        pdf, user_id=real_user, bank="ICICI", filename="statement.pdf"
+        pdf, user_id=real_user, bank="Canara", filename="statement.pdf"
     )
     assert preview.file_errors == []
     assert [(r.bank, r.amount, r.is_debit, r.description) for r in preview.rows] == [
-        ("ICICI", "100.00", "true", "UPI/Coffee Shop Payment from phone"),
-        ("ICICI", "500.00", "false", "NEFT SALARY"),
+        ("Canara", "100.00", "true", "UPI/Coffee Shop Payment from phone"),
+        ("Canara", "500.00", "false", "NEFT SALARY"),
     ]
     assert preview.reconciled_row_count == preview.checkable_row_count == 2
 
 
 async def test_custom_bank_matches_profile_ignoring_case(real_user):
-    await _add(real_user, "ICICI")
+    await _add(real_user, "Canara")
     with pytest.raises(HTTPException) as exc:
-        await _add(real_user, "icici")
+        await _add(real_user, "canara")
     assert exc.value.status_code == 409
-    assert await bank_service.assert_bank_writable(real_user, "icici") == "ICICI"
+    assert await bank_service.assert_bank_writable(real_user, "canara") == "Canara"
 
 
 async def test_reviewed_import_stores_profile_spelling(real_user):
-    await _add(real_user, "ICICI")
+    await _add(real_user, "Canara")
     payload = ReviewedImportRequest(
         rows=[
             ReviewedImportRow(
-                source_row=2, amount=100, category="Grocery", bank="icici",
+                source_row=2, amount=100, category="Grocery", bank="canara",
                 transaction_date=date(2026, 3, 1), is_debit=True,
             )
         ],
@@ -197,7 +199,7 @@ async def test_reviewed_import_stores_profile_spelling(real_user):
         banks = (
             await session.execute(select(Transaction.bank).where(Transaction.user_id == real_user))
         ).scalars().all()
-    assert banks == ["ICICI"]
+    assert banks == ["Canara"]
 
 
 def test_bank_name_rejects_path_separators():

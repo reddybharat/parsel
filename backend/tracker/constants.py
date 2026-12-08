@@ -19,6 +19,9 @@ BANKS = [
     "Kotak",
     "Slice",
     "HDFC",
+    "ICICI",
+    "Axis",
+    "IDFC FIRST",
 ]
 BANK_NAME_MAX_LENGTH = 40
 BANK_NAME_FORBIDDEN_CHARS = ("/", "\\")

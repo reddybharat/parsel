@@ -8,11 +8,11 @@ import { EmptyState } from "../components/feedback/EmptyState";
 import { LoadingState } from "../components/feedback/LoadingState";
 import { StatusAlert, type FeedbackMessage } from "../components/feedback/StatusAlert";
 import { AddBankDrawer } from "@/components/settings/AddBankDrawer";
+import { BankLogo } from "@/components/settings/BankLogo";
 import { ImportReviewTable } from "../components/transactions/ImportReviewTable";
 import { Button } from "@/components/ui/button";
 import { CountUp } from "@/components/ui/count-up";
 import { LatticeLoader } from "@/components/ui/lattice-loader";
-import { bankInitials, bankLogoSrc } from "@/lib/bankLogos";
 import { formatInrAmount } from "@/lib/format";
 import {
   Field,
@@ -61,17 +61,6 @@ const DONE_COUNT_STAGGER_MS = 80;
 function statementHint(bank: string): string {
   if (!bank) return "Pick a bank first.";
   return `${bank} statement as Excel, CSV or PDF. Excel or CSV reads most reliably.`;
-}
-
-function BankLogo({ bank }: { bank: string }) {
-  const src = bankLogoSrc(bank);
-  return src ? (
-    <img src={src} alt="" className="size-6 shrink-0" />
-  ) : (
-    <span className="grid size-6 shrink-0 place-items-center bg-parsel-avatar-bg text-[10px] font-semibold text-parsel-secondary">
-      {bankInitials(bank)}
-    </span>
-  );
 }
 
 /** Once per import, so it can afford a small moment: the check draws in and the totals count up. */
@@ -704,6 +693,10 @@ export function AddPage({
                         {readyCount === 0
                           ? "Set a category on each row (required). Red fields need a fix before you can import."
                           : `${readyCount} row${readyCount === 1 ? "" : "s"} ready. Select what to keep, then import.`}
+                      </p>
+                      <p className="mt-1 text-xs text-parsel-muted">
+                        Statement reading is still a work in progress and may get dates, amounts or descriptions wrong.
+                        Check each row before importing.
                       </p>
                       {balanceCheck && balanceCheck.reconciled < balanceCheck.checkable ? (
                         <p className="mt-1 text-xs text-parsel-danger-text">

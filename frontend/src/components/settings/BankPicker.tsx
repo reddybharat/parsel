@@ -1,6 +1,7 @@
+import { BankLogo } from "@/components/settings/BankLogo";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 /** Select value for a bank outside the catalog; the typed name is sent instead. */
 export const OTHER_BANK = "__other__";
@@ -29,20 +30,24 @@ export function BankPicker({
     <>
       <Field>
         <FieldLabel htmlFor={id}>Bank</FieldLabel>
-        <NativeSelect
-          id={id}
-          value={bank}
-          onChange={(e) => onChange({ bank: e.target.value })}
-          disabled={disabled}
-          aria-describedby={`${id}-hint`}
-        >
-          {available.map((name) => (
-            <NativeSelectOption key={name} value={name}>
-              {name}
-            </NativeSelectOption>
-          ))}
-          <NativeSelectOption value={OTHER_BANK}>Other bank…</NativeSelectOption>
-        </NativeSelect>
+        <Select value={bank} onValueChange={(value) => onChange({ bank: value })} disabled={disabled}>
+          <SelectTrigger id={id} aria-describedby={`${id}-hint`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="rounded-none">
+            {available.map((name) => (
+              <SelectItem key={name} value={name} className="rounded-none">
+                <span className="flex items-center gap-2">
+                  <BankLogo bank={name} className="size-5" />
+                  {name}
+                </span>
+              </SelectItem>
+            ))}
+            <SelectItem value={OTHER_BANK} className="rounded-none">
+              Other bank…
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <FieldDescription id={`${id}-hint`} className="text-xs">
           Excel, CSV and PDF statements import from any bank.
         </FieldDescription>
