@@ -31,8 +31,9 @@ from tracker.bank_import import (
     extract_hdfc_pdf_rows,
     extract_kotak_pdf_rows,
     extract_sbi_pdf_rows,
-    extract_sbi_rows,
     extract_slice_pdf_rows,
+    map_statement_cells,
+    read_excel_cells,
 )
 from tracker import bank_service
 from tracker.constants import (
@@ -764,7 +765,7 @@ async def _preview_from_statement_rows(
     return preview_rows, [], []
 
 
-async def _parse_sbi_rows_for_preview(
+async def _parse_excel_rows_for_preview(
     content: bytes,
     *,
     user_id: uuid.UUID,
@@ -772,7 +773,7 @@ async def _parse_sbi_rows_for_preview(
     password: Optional[str],
 ) -> tuple[list[ImportPreviewRow], list[str], list[str]]:
     try:
-        raw_rows = extract_sbi_rows(content, password=password)
+        raw_rows = map_statement_cells(read_excel_cells(content, password=password)).rows
     except BankStatementPasswordError as exc:
         return [], [str(exc)], []
     except BankStatementParseError as exc:
@@ -1018,19 +1019,7 @@ async def preview_transactions_import(
 
     kind = _detect_import_kind(filename, content)
     if kind == "xlsx":
-        if bank != BANK_SBI:
-            msg = (
-                f"Excel statement import for {bank} is not supported yet. "
-                "Use a CSV template, or choose SBI for SBI Excel statements."
-            )
-            return ImportPreviewResponse(
-                rows=[],
-                file_errors=[msg],
-                new_categories=[],
-                valid_row_count=0,
-                errors=[msg],
-            )
-        preview_rows, file_errors, category_names = await _parse_sbi_rows_for_preview(
+        preview_rows, file_errors, category_names = await _parse_excel_rows_for_preview(
             content,
             user_id=user_id,
             bank=bank,

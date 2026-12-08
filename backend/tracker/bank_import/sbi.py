@@ -1,51 +1,30 @@
-"""SBI Excel statement decrypt + row extraction for bulk import preview."""
+"""Excel/CSV statement reading for bulk import preview: any bank, via the shared column headers."""
 
 from __future__ import annotations
 
+import csv
 import io
 import re
-from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Optional
+from decimal import Decimal
+from typing import Optional, Sequence
 
 import msoffcrypto
 import openpyxl
-from openpyxl.worksheet.worksheet import Worksheet
 
+from tracker.bank_import.columns import OPENING_BALANCE_LABELS, find_header, normalize_header
 from tracker.bank_import.errors import (
     BankStatementParseError,
     BankStatementPasswordError,
 )
+from tracker.bank_import.pdf_common import parse_mon_date, parse_money
+from tracker.bank_import.statement import ReconciledStatement, StatementLine, reconcile
 
 # OLE compound-file magic (password-protected Office wrappers).
 _OLE_CFB_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
-_HEADER_SCAN_MAX_ROWS = 60
-
-SBI_HEADER_ALIASES = {
-    "date": "date",
-    "details": "details",
-    "ref no/cheque no": "ref",
-    "ref no./cheque no": "ref",
-    "ref no /cheque no": "ref",
-    "debit": "debit",
-    "credit": "credit",
-    "balance": "balance",
-}
-
-
-@dataclass
-class SbiRawRow:
-    source_row: int
-    transaction_date: str
-    description: str
-    amount: str
-    is_debit: str
-
-
-def _normalize_header(value: object) -> str:
-    text = str(value or "").strip().lower()
-    return re.sub(r"\s+", " ", text)
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DR_CR_SUFFIX_RE = re.compile(r"\s*(?<![a-z])(cr|dr)\.?$", re.IGNORECASE)
 
 
 def decrypt_office_file(content: bytes, password: Optional[str]) -> bytes:
@@ -77,6 +56,15 @@ def decrypt_office_file(content: bytes, password: Optional[str]) -> bytes:
         return decrypted.getvalue()
     except Exception as exc:
         raise BankStatementPasswordError("Incorrect password.") from exc
+
+
+def read_csv_rows(content: bytes) -> list[tuple[str, ...]]:
+    """Return a bank CSV as rows of cell text, the same shape the Excel mapper reads."""
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise BankStatementParseError("CSV file must be UTF-8 encoded.") from exc
+    return [tuple(row) for row in csv.reader(io.StringIO(text))]
 
 
 def _cell_text(value: object) -> str:
@@ -146,38 +134,43 @@ def _to_iso_date(value: object) -> str:
     return text
 
 
-def _find_header_map(ws: Worksheet) -> tuple[int, dict[str, int]]:
-    for row_idx, row in enumerate(
-        ws.iter_rows(max_row=_HEADER_SCAN_MAX_ROWS, values_only=True),
-        start=1,
-    ):
-        mapping: dict[str, int] = {}
-        for col_idx, cell in enumerate(row or (), start=1):
-            key = SBI_HEADER_ALIASES.get(_normalize_header(cell))
-            if key:
-                mapping[key] = col_idx
-        if {"date", "details", "debit", "credit"}.issubset(mapping):
-            return row_idx, mapping
-    raise BankStatementParseError(
-        "Could not find SBI statement headers (Date, Details, Debit, Credit)."
-    )
+def _cell_money(value: object) -> tuple[Optional[Decimal], str]:
+    """Money in a cell -> (amount, "cr" / "dr" / ""); (None, "") when blank or not a number."""
+    if value is None or isinstance(value, bool):
+        return None, ""
+    if isinstance(value, (int, float, Decimal)):
+        return Decimal(str(value)), ""
+    text = _cell_text(value)
+    suffix = _DR_CR_SUFFIX_RE.search(text)
+    if suffix:
+        text = text[: suffix.start()]
+    try:
+        return parse_money(text), suffix.group(1).lower() if suffix else ""
+    except ValueError:
+        return None, ""
 
 
-def _is_summary_or_blank(date_text: str, details: str, debit: str, credit: str) -> bool:
-    if not date_text and not details and not debit and not credit:
-        return True
-    blob = f"{date_text} {details}".lower()
-    if "statement summary" in blob:
-        return True
-    if details.lower().startswith("brought forward"):
-        return True
-    if "dr count" in blob or "total debits" in blob:
-        return True
-    return False
+def _cell_balance(value: object) -> Optional[Decimal]:
+    amount, suffix = _cell_money(value)
+    return -amount if amount is not None and suffix == "dr" else amount
 
 
-def extract_sbi_rows(content: bytes, password: Optional[str] = None) -> list[SbiRawRow]:
-    """Decrypt (if needed) and extract transaction rows from an SBI .xlsx statement."""
+def _find_opening_balance(cells: Sequence[Sequence[object]]) -> Optional[Decimal]:
+    """Opening balance from a label anywhere in the sheet (SBI puts it in the summary below the table)."""
+    for r, row in enumerate(cells):
+        for c, value in enumerate(row):
+            if not any(label in normalize_header(value) for label in OPENING_BALANCE_LABELS):
+                continue
+            for rr, cc in ((r + 1, c), (r, c + 1)):
+                if rr < len(cells) and cc < len(cells[rr]):
+                    balance = _cell_balance(cells[rr][cc])
+                    if balance is not None:
+                        return balance
+    return None
+
+
+def read_excel_cells(content: bytes, password: Optional[str] = None) -> list[tuple[object, ...]]:
+    """Decrypt (if needed) and return the first sheet's cell values, row by row."""
     workbook_bytes = decrypt_office_file(content, password)
     try:
         wb = openpyxl.load_workbook(io.BytesIO(workbook_bytes), data_only=True, read_only=True)
@@ -185,61 +178,54 @@ def extract_sbi_rows(content: bytes, password: Optional[str] = None) -> list[Sbi
         raise BankStatementParseError(
             "Could not read Excel file. Ensure it is a valid .xlsx statement."
         ) from exc
-
     try:
         ws = wb[wb.sheetnames[0]]
-        header_row, colmap = _find_header_map(ws)
-        rows: list[SbiRawRow] = []
-
-        for row_idx, row in enumerate(
-            ws.iter_rows(min_row=header_row + 1, values_only=True),
-            start=header_row + 1,
-        ):
-            if row is None:
-                continue
-
-            def col(name: str) -> str:
-                idx = colmap.get(name)
-                if not idx or idx > len(row):
-                    return ""
-                return _cell_text(row[idx - 1])
-
-            date_idx = colmap.get("date")
-            if not date_idx or date_idx > len(row):
-                date_text = ""
-            else:
-                date_text = _to_iso_date(row[date_idx - 1])
-            details = col("details")
-            debit = col("debit").replace(",", "")
-            credit = col("credit").replace(",", "")
-
-            if _is_summary_or_blank(date_text, details, debit, credit):
-                # Summary block follows the txn table; stop once we have rows.
-                if rows and (not date_text or "summary" in details.lower()):
-                    break
-                continue
-
-            if not date_text:
-                continue
-
-            has_debit = bool(debit)
-            has_credit = bool(credit)
-            if has_debit == has_credit:
-                continue
-
-            rows.append(
-                SbiRawRow(
-                    source_row=row_idx,
-                    transaction_date=date_text,
-                    description=details,
-                    amount=debit if has_debit else credit,
-                    is_debit="true" if has_debit else "false",
-                )
-            )
+        ws.reset_dimensions()  # some banks (Slice) write a wrong sheet size, which hides every row past it
+        return [tuple(row) for row in ws.iter_rows(values_only=True)]
     finally:
         wb.close()
 
-    if not rows:
-        raise BankStatementParseError("No transactions found in the SBI statement.")
 
-    return rows
+def map_statement_cells(cells: Sequence[Sequence[object]]) -> ReconciledStatement:
+    """
+    Turn statement cells (Excel rows or CSV rows) into import rows checked against the balance.
+
+    Rows without a parseable date are skipped, never appended to the previous row.
+    """
+    header_idx, colmap = find_header(cells)
+
+    def cell(row: Sequence[object], field: str) -> object:
+        idx = colmap.get(field)
+        return row[idx] if idx is not None and idx < len(row) else None
+
+    lines: list[StatementLine] = []
+    for row_idx in range(header_idx + 1, len(cells)):
+        row = cells[row_idx]
+        txn_date = _to_iso_date(cell(row, "date"))
+        if not _ISO_DATE_RE.fullmatch(txn_date):
+            txn_date = parse_mon_date(txn_date) or ""
+        if not txn_date:
+            continue
+        if "amount" in colmap:
+            amount, marker = _cell_money(cell(row, "amount"))
+            is_debit = {"dr": True, "cr": False}.get(marker)
+        else:
+            debit = _cell_money(cell(row, "debit"))[0] or Decimal(0)
+            credit = _cell_money(cell(row, "credit"))[0] or Decimal(0)
+            if bool(debit) == bool(credit):
+                # No money, or both sides filled: skipped, and the next row's balance check flags the gap.
+                continue
+            amount, is_debit = (debit, True) if debit else (credit, False)
+        if not amount:
+            continue
+        lines.append(
+            StatementLine(
+                source_row=row_idx + 1,
+                transaction_date=txn_date,
+                description=_cell_text(cell(row, "description")),
+                amount=amount,
+                is_debit=is_debit,
+                balance=_cell_balance(cell(row, "balance")),
+            )
+        )
+    return reconcile(lines, _find_opening_balance(cells))

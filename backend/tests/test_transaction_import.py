@@ -18,7 +18,12 @@ from auth.models import User
 from auth.security import create_access_token
 from main import app
 from tracker.bank_import.errors import BankStatementParseError
-from tracker.bank_import.sbi import BankStatementPasswordError, extract_sbi_rows
+from tracker.bank_import.columns import map_header_row
+from tracker.bank_import.sbi import (
+    BankStatementPasswordError,
+    map_statement_cells,
+    read_excel_cells,
+)
 from tracker.schemas import (
     ImportPreviewResponse,
     ImportPreviewRow,
@@ -311,8 +316,9 @@ def test_reviewed_import_endpoint():
     assert body["created_categories"] == ["Pet Care"]
 
 
-def test_extract_sbi_rows_from_xlsx():
-    rows = extract_sbi_rows(_sbi_xlsx_bytes())
+def test_excel_rows_from_sbi_xlsx():
+    statement = map_statement_cells(read_excel_cells(_sbi_xlsx_bytes()))
+    rows = statement.rows
     assert len(rows) == 2
     assert rows[0].transaction_date == "2026-03-05"
     assert rows[0].amount == "1500.00"
@@ -320,6 +326,117 @@ def test_extract_sbi_rows_from_xlsx():
     assert rows[1].transaction_date == "2026-03-09"
     assert rows[1].amount == "30000.00"
     assert rows[1].is_debit == "false"
+    # No opening balance in the file, so row 1 can't be checked.
+    assert (statement.reconciled_row_count, statement.checkable_row_count) == (1, 1)
+
+
+def test_map_header_row_normalises_unseen_bank_headers():
+    header = [
+        "S No.", "Value Date", "Transaction Date", "Cheque Number", "Transaction Remarks",
+        "Withdrawl Amt (INR )", "Deposit Amount (INR )", "Balance (INR )",
+    ]
+    assert map_header_row(header) == {
+        "date": 2, "description": 4, "debit": 5, "credit": 6, "balance": 7,
+    }
+
+
+def test_map_header_row_exact_date_beats_fuzzy_transaction_type():
+    # "transaction type" fuzzy-matches "transaction date"; the exact "Value Date" must win.
+    header = ["Value Date", "Transaction Type", "Debit", "Credit", "Balance"]
+    assert map_header_row(header)["date"] == 0
+    assert map_header_row(["DATE", "TRANSACTION TYPE", "DEBIT", "CREDIT", "BALANCE"])["date"] == 0
+
+
+def test_map_header_row_needs_date_balance_and_amounts():
+    assert map_header_row(["Opening Balance", "", "Debits", "Credits", "Closing Bal"]) is None
+    assert map_header_row(["Date", "Particulars", "Amount", "Balance"]) == {
+        "date": 0, "description": 1, "amount": 2, "balance": 3,
+    }
+
+
+def _statement_cells(rows: list[tuple]) -> list[tuple]:
+    return [
+        ("Account holder",),
+        ("Date", "Narration", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance"),
+        *rows,
+        ("********",),
+        ("Brought Forward", "Dr Count"),
+        ("1,000.00CR", "2"),
+    ]
+
+
+def test_map_statement_cells_checks_row_one_against_opening_balance():
+    statement = map_statement_cells(_statement_cells([
+        ("01/11/26", "UPI-SHOP", "100", "", "900.00"),
+        ("02/11/26", "SALARY", "", "50.5", "950.50"),
+    ]))
+    assert [r.is_debit for r in statement.rows] == ["true", "false"]
+    assert [r.amount for r in statement.rows] == ["100.00", "50.50"]
+    assert [r.source_row for r in statement.rows] == [3, 4]
+    assert (statement.reconciled_row_count, statement.checkable_row_count) == (2, 2)
+
+
+def test_map_statement_cells_reads_newest_first():
+    statement = map_statement_cells(_statement_cells([
+        ("02/11/26", "SALARY", "", "50.5", "950.50"),
+        ("01/11/26", "UPI-SHOP", "100", "", "900.00"),
+    ]))
+    assert [r.is_debit for r in statement.rows] == ["false", "true"]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 2
+
+
+def test_map_statement_cells_flags_row_that_breaks_the_balance():
+    statement = map_statement_cells(_statement_cells([
+        ("01/11/26", "UPI-SHOP", "100", "", "900.00"),
+        ("02/11/26", "UPI-CAFE", "20", "", "870.00"),
+        ("03/11/26", "UPI-BOOKS", "70", "", "800.00"),
+    ]))
+    assert [r.is_debit for r in statement.rows] == ["true", "", "true"]
+    assert (statement.reconciled_row_count, statement.checkable_row_count) == (2, 3)
+
+
+def test_map_statement_cells_rejects_when_no_row_reconciles():
+    with pytest.raises(BankStatementParseError, match="running balance"):
+        map_statement_cells(_statement_cells([
+            ("01/11/26", "UPI-SHOP", "100", "", "1.00"),
+            ("02/11/26", "UPI-CAFE", "20", "", "2.00"),
+        ]))
+
+
+def test_map_statement_cells_slice_layout():
+    cells = [
+        ("DATE", "DETAILS", "REF NO.", "TRANSACTION TYPE", "DEBIT", "CREDIT", "BALANCE"),
+        ("01 Nov '26", "Interest Cr. for 31-Oct-2026", "1", "CREDIT", None, 16.5, 109485.76),
+        ("02 Nov '26", "Interest Cr. for 01-Nov-2026", "2", "CREDIT", None, 16.5, 109502.26),
+    ]
+    statement = map_statement_cells(cells)
+    assert [r.transaction_date for r in statement.rows] == ["2026-11-01", "2026-11-02"]
+    assert [r.category for r in statement.rows] == ["Other Income", "Other Income"]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 1
+
+
+def test_read_csv_rows_kotak_layout():
+    from tracker.bank_import.sbi import read_csv_rows
+
+    content = (
+        '﻿"","","Account Statement"\n'
+        '"Account No.","XXXX"\n'
+        "\n"
+        '"Sl. No.","Transaction Date","Amount","Dr / Cr","Balance","Dr / Cr"\n'
+        '"1","02-11-2026 20:08:06","1,02,342.00","CR","1,02,971.10","CR"\n'
+    ).encode("utf-8")
+    rows = read_csv_rows(content)
+    assert rows[0] == ("", "", "Account Statement")
+    assert rows[2] == ()
+    assert rows[3][3] == "Dr / Cr"
+    assert rows[4] == ("1", "02-11-2026 20:08:06", "1,02,342.00", "CR", "1,02,971.10", "CR")
+
+
+def test_read_csv_rows_rejects_non_utf8():
+    from tracker.bank_import.sbi import read_csv_rows
+
+    with pytest.raises(BankStatementParseError, match="UTF-8"):
+        read_csv_rows("Café,1.00\n".encode("cp1252"))
 
 
 def test_to_iso_date_accepts_sbi_formats():
@@ -357,21 +474,28 @@ async def test_preview_sbi_xlsx_blank_category():
     assert any(issue.field == "category" for issue in preview.rows[0].issues)
 
 
-async def test_preview_xlsx_unsupported_for_kotak():
-    preview = await preview_transactions_import(
-        _sbi_xlsx_bytes(),
-        user_id=ALICE_ID,
-        bank="Kotak",
-        filename="statement.xlsx",
-    )
-    assert preview.rows == []
-    assert preview.file_errors
-    assert "not supported" in preview.file_errors[0].lower()
+async def test_preview_xlsx_works_for_any_bank():
+    with patch(
+        "tracker.services.known_category_map",
+        new=AsyncMock(return_value={}),
+    ), patch(
+        "tracker.services.list_missing_category_names",
+        new=AsyncMock(return_value=[]),
+    ):
+        preview = await preview_transactions_import(
+            _sbi_xlsx_bytes(),
+            user_id=ALICE_ID,
+            bank="Kotak",
+            filename="statement.xlsx",
+        )
+    assert preview.file_errors == []
+    assert len(preview.rows) == 2
+    assert all(row.bank == "Kotak" for row in preview.rows)
 
 
 async def test_preview_password_required_error():
     with patch(
-        "tracker.services.extract_sbi_rows",
+        "tracker.services.read_excel_cells",
         side_effect=BankStatementPasswordError("Password required to open this file."),
     ):
         preview = await preview_transactions_import(
@@ -1128,7 +1252,7 @@ async def test_legacy_csv_import_uses_per_row_bank():
 async def test_preview_sbi_xlsx_fills_category_from_history():
     known = {"food": "Food"}
     content = _sbi_xlsx_bytes()
-    raw_rows = extract_sbi_rows(content)
+    raw_rows = map_statement_cells(read_excel_cells(content)).rows
     history = [(raw_rows[0].description, "Food")]
     with patch(
         "tracker.services.known_category_map",

@@ -1,5 +1,7 @@
 .env
 bank_statement_passwords.local
+backend/tests/fixtures/statements/
+backend/tests/test_statement_fixtures.py
 venv
 __pycache__
 .pytest_cache
