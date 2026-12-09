@@ -101,6 +101,8 @@ export function CategorySelect({
         disabled={disabled}
         aria-invalid={invalid}
         aria-label={ariaLabel}
+        // Narrow columns cut the name; hover shows it whole.
+        title={value || undefined}
       >
         {allowEmpty ? <NativeSelectOption value="">{placeholder}</NativeSelectOption> : null}
         {categories.map((item) => (

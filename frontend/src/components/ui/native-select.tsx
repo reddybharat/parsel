@@ -33,10 +33,11 @@ function NativeSelect({ className, size = "default", ...props }: NativeSelectPro
         data-slot="native-select"
         data-size={size}
         className={cn(
-          "flex w-full min-w-0 appearance-none rounded-none border border-input bg-background shadow-none transition-colors",
+          "flex w-full min-w-0 appearance-none truncate rounded-none border border-input bg-background shadow-none transition-colors",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
           "disabled:cursor-not-allowed disabled:opacity-50",
-          "aria-invalid:border-destructive aria-invalid:ring-destructive/20",
+          // Tailwind 3 has no built-in aria-invalid variant, so match the attribute directly.
+          "aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive/20",
           selectSize[size],
         )}
         {...props}

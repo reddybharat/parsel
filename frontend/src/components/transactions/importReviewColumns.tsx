@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { AlertCircle, Check, Plus, X } from "lucide-react";
 
 import type { ImportFieldIssue } from "@/api/tracker";
+import { DataTableColumnHeader } from "@/components/data-table/data-table-column-header";
 import { CategorySelect } from "@/components/transactions/CategorySelect";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { isCategoryKnown, isRowSelectable, type EditableImportRow } from "@/lib/importReview";
+import { isCategoryKnown, isRowSelectable, parseAmount, type EditableImportRow } from "@/lib/importReview";
 import type { Category } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,8 @@ const DESCRIPTION_MIN_PX = 28; // matches h-7
 /** Widths of the pinned edge columns, also used as the offsets of the columns pinned beside them. */
 const SELECT_WIDTH = "2rem";
 const ACTIONS_WIDTH = "2.25rem";
+/** Only a well-formed ISO date sorts; anything else sinks to the bottom. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function ImportDescriptionField({
   value,
@@ -91,31 +94,6 @@ function rowLabel(field: string, row: EditableImportRow): string {
 function fieldIssue(row: EditableImportRow, field: string): ImportFieldIssue | undefined {
   if (row.imported) return undefined;
   return row.issues.find((issue) => issue.field === field);
-}
-
-function FieldShell({
-  issue,
-  children,
-  className,
-}: {
-  issue?: ImportFieldIssue;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={cn("space-y-0.5", className)}>
-      {children}
-      {issue ? (
-        <p
-          className="flex items-center gap-1 text-[10px] leading-none text-parsel-outflow"
-          title={issue.message}
-        >
-          <AlertCircle className="size-2.5 shrink-0" aria-hidden />
-          <span className="truncate">{issue.message}</span>
-        </p>
-      ) : null}
-    </div>
-  );
 }
 
 function fieldInputClass(issue?: ImportFieldIssue) {
@@ -209,44 +187,39 @@ export function createImportReviewColumns({
   // Bank-statement layout: the amount sits under Debit or Credit, and typing in one moves it there.
   const amountColumn = (side: AmountSide, label: string): ColumnDef<EditableImportRow> => ({
     id: side,
+    // Sort value: the amount only on its own side, so the other side's rows sink to the bottom.
+    accessorFn: (row) => (amountSide(row) === side ? (parseAmount(row.amount) ?? undefined) : undefined),
+    sortDescFirst: true,
     meta: { label, align: "right", width: "6rem", skeletonWidth: "60%" },
-    header: () => (
-      <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">{label}</span>
-    ),
+    header: ({ column }) => <DataTableColumnHeader column={column} title={label} />,
     cell: ({ row }) => {
       const current = amountSide(row.original);
-      // Until debit or credit is known, both columns show the amount and are flagged; the message shows once, under Debit.
+      // Until debit or credit is known, both columns show the amount and are flagged.
       const shown = current === side || current === null;
       const issue =
         current === null
           ? fieldIssue(row.original, "is_debit")
           : (fieldIssue(row.original, "amount") ?? fieldIssue(row.original, "is_debit"));
-      const showMessage = current === side || (current === null && side === "debit");
       return (
-        <FieldShell
-          issue={showMessage ? issue : undefined}
-          className="text-right [&>p]:justify-end"
-        >
-          <Input
-            value={shown ? row.original.amount : ""}
-            onChange={(e) =>
-              onRowChange(row.original.source_row, {
-                amount: e.target.value,
-                is_debit: side === "debit" ? "true" : "false",
-              })
-            }
-            disabled={row.original.imported}
-            className={cn(
-              fieldInputClass(shown ? issue : undefined),
-              "tabular-nums text-right",
-              current === side &&
-                (side === "debit" ? "text-parsel-outflow" : "text-parsel-inflow"),
-            )}
-            inputMode="decimal"
-            aria-invalid={Boolean(shown && issue)}
-            aria-label={rowLabel(label, row.original)}
-          />
-        </FieldShell>
+        <Input
+          value={shown ? row.original.amount : ""}
+          onChange={(e) =>
+            onRowChange(row.original.source_row, {
+              amount: e.target.value,
+              is_debit: side === "debit" ? "true" : "false",
+            })
+          }
+          disabled={row.original.imported}
+          className={cn(
+            fieldInputClass(shown ? issue : undefined),
+            "tabular-nums text-right",
+            current === side &&
+              (side === "debit" ? "text-parsel-outflow" : "text-parsel-inflow"),
+          )}
+          inputMode="decimal"
+          aria-invalid={Boolean(shown && issue)}
+          aria-label={rowLabel(label, row.original)}
+        />
       );
     },
   });
@@ -291,35 +264,37 @@ export function createImportReviewColumns({
       ),
     },
     {
-      accessorKey: "transaction_date",
+      id: "transaction_date",
+      accessorFn: (row) => (ISO_DATE.test(row.transaction_date) ? row.transaction_date : undefined),
+      sortDescFirst: false,
       // Fixed: the picker always shows an icon and dd/mm/yyyy.
       meta: { label: "Date", width: "7.75rem", skeletonWidth: "5rem", sticky: { side: "left", offset: SELECT_WIDTH } },
-      header: () => <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Date</span>,
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
       cell: ({ row }) => {
         const issue = fieldIssue(row.original, "transaction_date");
         return (
-          <FieldShell issue={issue}>
-            <DatePicker
-              value={row.original.transaction_date}
-              onChange={(value) =>
-                onRowChange(row.original.source_row, { transaction_date: value })
-              }
-              disabled={row.original.imported}
-              placeholder="Date"
-              aria-label={rowLabel("Date", row.original)}
-              className={cn(
-                "h-7 rounded-none px-2 text-xs shadow-none",
-                "[&_svg]:size-3.5",
-                issue && "border-parsel-outflow ring-1 ring-parsel-outflow/30",
-              )}
-            />
-          </FieldShell>
+          <DatePicker
+            value={row.original.transaction_date}
+            onChange={(value) =>
+              onRowChange(row.original.source_row, { transaction_date: value })
+            }
+            disabled={row.original.imported}
+            placeholder="Date"
+            aria-label={rowLabel("Date", row.original)}
+            className={cn(
+              "h-7 rounded-none px-2 text-xs shadow-none",
+              "[&_svg]:size-3.5",
+              issue && "border-parsel-outflow ring-1 ring-parsel-outflow/30",
+            )}
+          />
         );
       },
     },
     {
       accessorKey: "category",
-      meta: { label: "Category", width: "9.5rem", skeletonWidth: "70%" },
+      enableSorting: false,
+      // Narrow on purpose: long names end in "…" here, the open list shows them whole.
+      meta: { label: "Category", width: "7rem", skeletonWidth: "70%" },
       header: () => (
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Category</span>
       ),
@@ -338,7 +313,7 @@ export function createImportReviewColumns({
 
         return (
           // An unmapped category is a choice, not a mistake, so it reads as an action instead of an error.
-          <FieldShell issue={unknown ? undefined : issue}>
+          <div className="space-y-0.5">
             <CategorySelect
               value={row.original.category}
               categories={categories}
@@ -368,12 +343,13 @@ export function createImportReviewColumns({
             ) : row.original.approved_new_category && !isCategoryKnown(name, categories) ? (
               <p className="text-[10px] leading-none text-parsel-muted">New category</p>
             ) : null}
-          </FieldShell>
+          </div>
         );
       },
     },
     {
       accessorKey: "description",
+      enableSorting: false,
       // No width: Description takes whatever the fixed columns leave.
       meta: { label: "Description", skeletonWidth: "85%" },
       header: () => (
@@ -395,6 +371,7 @@ export function createImportReviewColumns({
     amountColumn("credit", "Credit"),
     {
       accessorKey: "payment_method",
+      enableSorting: false,
       meta: { label: "Method", width: "7.5rem", skeletonWidth: "60%" },
       header: () => (
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">Method</span>
@@ -402,36 +379,34 @@ export function createImportReviewColumns({
       cell: ({ row }) => {
         const issue = fieldIssue(row.original, "payment_method");
         return (
-          <FieldShell issue={issue}>
-            <NativeSelect
-              size="xs"
-              value={row.original.payment_method ?? ""}
-              onChange={(e) =>
-                onRowChange(row.original.source_row, {
-                  payment_method: e.target.value || null,
-                })
-              }
-              disabled={row.original.imported}
-              aria-invalid={Boolean(issue)}
-              aria-label={rowLabel("Method", row.original)}
-            >
-              <NativeSelectOption value="">—</NativeSelectOption>
-              {paymentMethods.map((item) => (
-                <NativeSelectOption key={item} value={item}>
-                  {item}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </FieldShell>
+          <NativeSelect
+            size="xs"
+            value={row.original.payment_method ?? ""}
+            onChange={(e) =>
+              onRowChange(row.original.source_row, {
+                payment_method: e.target.value || null,
+              })
+            }
+            disabled={row.original.imported}
+            aria-invalid={Boolean(issue)}
+            aria-label={rowLabel("Method", row.original)}
+          >
+            <NativeSelectOption value="">—</NativeSelectOption>
+            {paymentMethods.map((item) => (
+              <NativeSelectOption key={item} value={item}>
+                {item}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         );
       },
     },
     {
       id: "status",
-      // Fits "✓ Imported"; pinned so it stays in view when a narrow window scrolls sideways.
+      // Fits "Duplicate · Ignore" on one line; pinned so it stays in view when a narrow window scrolls sideways.
       meta: {
         label: "Status",
-        width: "5rem",
+        width: "8.5rem",
         skeletonWidth: "4rem",
         sticky: { side: "right", offset: onRemoveRow ? ACTIONS_WIDTH : undefined },
       },
@@ -457,12 +432,9 @@ export function createImportReviewColumns({
             row.original.issues.find((issue) => issue.code === "duplicate")?.message ??
             "Duplicate transaction";
           return (
-            <div className="space-y-1">
+            <span className={cn(staticCellClass, "gap-2.5 whitespace-nowrap")}>
               <span
-                className={cn(
-                  staticCellClass,
-                  "gap-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700",
-                )}
+                className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700"
                 title={message}
               >
                 <AlertCircle className="size-3 shrink-0" aria-hidden />
@@ -470,15 +442,15 @@ export function createImportReviewColumns({
               </span>
               <button
                 type="button"
-                className="text-[10px] font-semibold uppercase tracking-wide text-parsel-text underline decoration-dotted underline-offset-2"
+                className="text-[10px] font-semibold uppercase tracking-wide text-parsel-text underline decoration-dotted underline-offset-2 hover:text-parsel-primary"
                 onClick={() =>
                   onRowChange(row.original.source_row, { force_duplicate: true })
                 }
-                aria-label={rowLabel("Import anyway", row.original)}
+                aria-label={rowLabel("Ignore duplicate", row.original)}
               >
-                Import anyway
+                Ignore
               </button>
-            </div>
+            </span>
           );
         }
         if (row.original.is_ready) {
@@ -489,9 +461,7 @@ export function createImportReviewColumns({
                 "text-[10px] font-semibold uppercase tracking-wide text-parsel-inflow",
               )}
             >
-              {row.original.is_duplicate && row.original.force_duplicate
-                ? "Forced"
-                : "Ready"}
+              Ready
             </span>
           );
         }

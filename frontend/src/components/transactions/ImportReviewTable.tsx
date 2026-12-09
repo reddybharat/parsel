@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  functionalUpdate,
   getCoreRowModel,
   useReactTable,
   type RowSelectionState,
+  type SortingState,
 } from "@tanstack/react-table";
 
 import { DataTable } from "@/components/data-table/data-table";
@@ -97,6 +99,18 @@ export function ImportReviewTable({
     });
   }, [rows]);
 
+  const [sorting, setSorting] = useState<SortingState>([]);
+  // Row ids in sorted order, fixed when a header is clicked so editing a row never moves it.
+  const [sortedIds, setSortedIds] = useState<string[] | null>(null);
+
+  const displayRows = useMemo(() => {
+    if (!sortedIds) return rows;
+    const rank = new Map(sortedIds.map((id, index) => [id, index]));
+    // Rows added after the click go last, in the order they came.
+    const position = (row: EditableImportRow) => rank.get(String(row.source_row)) ?? sortedIds.length;
+    return [...rows].sort((a, b) => position(a) - position(b));
+  }, [rows, sortedIds]);
+
   const patchRow = useCallback(
     (sourceRow: number, patch: Partial<EditableImportRow>) => {
       const next = rowsRef.current.map((row) => {
@@ -126,13 +140,38 @@ export function ImportReviewTable({
   );
 
   const table = useReactTable({
-    data: rows,
+    data: displayRows,
     columns,
     getRowId: (row) => String(row.source_row),
     getCoreRowModel: getCoreRowModel(),
     enableRowSelection: (row) => isRowSelectable(row.original),
-    state: { rowSelection },
+    // We order the rows ourselves (displayRows), only when the sort changes.
+    manualSorting: true,
+    enableMultiSort: false,
+    state: { rowSelection, sorting },
     onRowSelectionChange: setRowSelection,
+    onSortingChange: (updater) => {
+      const next = functionalUpdate(updater, sorting);
+      setSorting(next);
+      const [sort] = next;
+      if (!sort) {
+        setSortedIds(null);
+        return;
+      }
+      // Values come from each column's accessorFn; missing ones sink in both directions.
+      const entries = table.getCoreRowModel().rows.map((row) => ({
+        id: row.id,
+        value: row.getValue<string | number | undefined>(sort.id),
+      }));
+      entries.sort((a, b) => {
+        if (a.value === undefined || b.value === undefined) {
+          return a.value === b.value ? 0 : a.value === undefined ? 1 : -1;
+        }
+        const order = a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
+        return sort.desc ? -order : order;
+      });
+      setSortedIds(entries.map((entry) => entry.id));
+    },
   });
 
   const selectedRows = table
