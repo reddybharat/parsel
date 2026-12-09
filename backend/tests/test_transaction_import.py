@@ -66,7 +66,7 @@ def _all_banks_active():
     """Treat every catalog bank as an active profile bank for import tests."""
     with patch(
         "tracker.bank_service.list_active_bank_names",
-        new=AsyncMock(return_value=["SBI", "Kotak", "Slice", "HDFC"]),
+        new=AsyncMock(return_value=["SBI", "Kotak", "Slice", "HDFC", "ICICI", "Axis", "IDFC FIRST"]),
     ):
         yield
 
@@ -954,6 +954,152 @@ def test_pdf_engine_without_header_reads_newest_first():
         ("INTEREST", "100.00", "false"),
     ]
     assert statement.reconciled_row_count == statement.checkable_row_count == 2
+
+
+def test_pdf_engine_narration_under_centred_header_without_location():
+    """ICICI: narration left-aligned under a centred Particulars; Location drifts into its span on some rows."""
+    from tracker.bank_import.statement import parse_statement_pages
+
+    layout = (
+        "Tran Date   Value Date                            Particulars                   Location            Withdrawals    Deposits       Balance\n"
+        "\n"
+        "                        OPENING BALANCE                                                                                        1,000.00\n"
+        "01-10-2026  01-10-2026  UPI/SHOP/1                                            MUMBAI                   100.00                     900.00\n"
+        "\n"
+        "02-10-2026  02-10-2026  UPI/CAFE/2      MUMBAI                                                           20.00                    880.00\n"
+        "\n"
+        "03-10-2026  03-10-2026  UPI/BOOK/3      MUMBAI    REF999                                                 30.00                    850.00\n"
+    )
+    statement = parse_statement_pages([layout], [layout])
+    assert [(r.transaction_date, r.description, r.amount, r.is_debit) for r in statement.rows] == [
+        ("2026-10-01", "UPI/SHOP/1", "100.00", "true"),
+        ("2026-10-02", "UPI/CAFE/2", "20.00", "true"),
+        ("2026-10-03", "UPI/BOOK/3", "30.00", "true"),
+    ]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 3
+
+
+def test_pdf_engine_takes_transaction_date_over_value_date():
+    from tracker.bank_import.statement import parse_statement_pages
+
+    layout = (
+        "Value Date    Transaction Date    Narration                 Debit       Credit      Balance\n"
+        "30/09/2026    01/10/2026          UPI/SHOP                 100.00                   900.00\n"
+        "02/10/2026    02/10/2026          SALARY                                50.00       950.00\n"
+    )
+    statement = parse_statement_pages([layout], [layout])
+    assert [r.transaction_date for r in statement.rows] == ["2026-10-01", "2026-10-02"]
+
+
+def test_pdf_engine_reads_balance_glued_to_branch_code():
+    """Axis prints the Init. Br code right after the balance, with no space when the balance is short."""
+    from tracker.bank_import.statement import parse_statement_pages
+
+    layout = (
+        " Tran Date      Chq No                  Particulars                   Debit         Credit        Balance       Init.\n"
+        "01-01-2024                   UPI/SHOP                                100.00                       900.00 310\n"
+        "\n"
+        "02-01-2024                   UPI/CAFE                                209.42                         690.58310\n"
+    )
+    statement = parse_statement_pages([layout], [layout])
+    assert [(r.description, r.amount) for r in statement.rows] == [("UPI/SHOP", "100.00"), ("UPI/CAFE", "209.42")]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 1
+
+
+def test_pdf_engine_idfc_centred_narration_across_pages():
+    """
+    IDFC FIRST: totals strip above a two-line header, narration centred on the date line,
+    rows with no blank line between them, and a narration that runs onto the next page.
+    """
+    from tracker.bank_import.statement import parse_statement_pages
+
+    totals = (
+        "          Opening Balance                        Total Debit                        Total Credit                      Closing Balance\n"
+        "                        1,00,000.00                        90,100.00                          500.00                           10,400.00\n"
+        "\n"
+    )
+    header = (
+        "     Transaction          Value Date              Particulars           Cheque            Debit               Credit              Balance\n"
+        "        Date                                                              No\n"
+        "\n"
+    )
+    page1 = (
+        totals
+        + header
+        + "                                              Opening Balance                                                                      1,00,000.00\n"
+        "\n"
+        "                                           UPI/DR/111111111111/\n"
+        "  01-Apr-2026         01-Apr-2026          GROCER S/IDFB/                                       100.00                                 99,900.00\n"
+        "                                           GROCERS/Payment\n"
+        "\n"
+        "                                           NEFT/\n"
+        "                                           AXISCN0000000001/\n"
+        "  02-Apr-2026         02-Apr-2026          ACME PAYMENTS                                                          500.00          1,00,400.00\n"
+        "                                           PVT LTD ESCROW\n"
+    )
+    page2 = (
+        totals
+        + header
+        + "                                                ACCOUNT./UTIB0000001/\n"
+        "                                                BANGALORE 560001\n"
+        "                                                IFT/22222222222/\n"
+        "  03-Apr-2026            03-Apr-2026            RENT CO                                              90,000.00                                   10,400.00\n"
+        "                                                /33333333\n"
+    )
+    plain = (
+        "Opening Balance 1,00,000.00\n"
+        "01-Apr-2026 01-Apr-2026\nUPI/DR/111111111111/\nGROCER S/IDFB/\nGROCERS/Payment\n100.00 99,900.00\n"
+        "02-Apr-2026 02-Apr-2026\nNEFT/\nAXISCN0000000001/\nACME PAYMENTS\nPVT LTD ESCROW\n500.00 1,00,400.00\n"
+        "ACCOUNT./UTIB0000001/\nBANGALORE 560001\n"
+        "03-Apr-2026 03-Apr-2026\nIFT/22222222222/\nRENT CO\n/33333333\n90,000.00 10,400.00\n"
+    )
+    statement = parse_statement_pages([page1, page2], [plain])
+    assert [(r.transaction_date, r.description, r.amount, r.is_debit) for r in statement.rows] == [
+        ("2026-04-01", "UPI/DR/111111111111/ GROCER S/IDFB/ GROCERS/Payment", "100.00", "true"),
+        (
+            "2026-04-02",
+            "NEFT/ AXISCN0000000001/ ACME PAYMENTS PVT LTD ESCROW ACCOUNT./UTIB0000001/ BANGALORE 560001",
+            "500.00",
+            "false",
+        ),
+        ("2026-04-03", "IFT/22222222222/ RENT CO /33333333", "90000.00", "true"),
+    ]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 3
+
+
+def test_pdf_engine_two_line_header_and_serial_prefix():
+    """ICICI detailed statement: header split over two lines, serial + Tran Id + truncated value date first."""
+    from tracker.bank_import.statement import parse_statement_pages
+
+    layout = (
+        "Opening Balance   1,000.00\n"
+        "\n"
+        "SlNo  Tran   Value      Transaction   Transaction    Transaction     Withdra    Deposit    Balance\n"
+        "       Id    Date         Date          Posted         Remarks       wal (Dr)    (Cr)\n"
+        "                                         Date\n"
+        "1     S4725  01/Jul/202  01/Jul/2026  01/07/2026     MSI/OPENAI      100.00                900.00\n"
+        "      7789   6                        12:31:03 AM    CHA/2026\n"
+        "2     S5349  02/Jul/202  02/Jul/2026  02/07/2026     NEFT-                      50.00      950.00\n"
+        "      6591   6                        12:37:53 PM    SALARY\n"
+    )
+    plain = (
+        "1 S4725 01/Jul/202 01/Jul/2026 01/07/2026 MSI/OPENAI 100.00 900.00 7789 6 12:31:03 AM CHA/2026\n"
+        "2 S5349 02/Jul/202 02/Jul/2026 02/07/2026 NEFT- 50.00 950.00 6591 6 12:37:53 PM SALARY\n"
+    )
+    statement = parse_statement_pages([layout], [plain])
+    assert [(r.transaction_date, r.description, r.amount, r.is_debit) for r in statement.rows] == [
+        ("2026-07-01", "MSI/OPENAI CHA/2026", "100.00", "true"),
+        ("2026-07-02", "NEFT- SALARY", "50.00", "false"),
+    ]
+    assert statement.reconciled_row_count == statement.checkable_row_count == 2
+
+
+def test_map_statement_cells_reads_slashed_month_dates():
+    statement = map_statement_cells(_statement_cells([
+        ("01/Jan/2026", "UPI-SHOP", "100", "", "900.00"),
+        ("02/Jan/2026", "SALARY", "", "50.5", "950.50"),
+    ]))
+    assert [r.transaction_date for r in statement.rows] == ["2026-01-01", "2026-01-02"]
 
 
 def test_pdf_engine_rejects_text_without_rows():

@@ -31,7 +31,7 @@ INR-first personal ledger that stays on the user's machine, with conversational 
 ## Capabilities and Constraints
 
 - All amounts are stored and displayed in Indian Rupees (₹)
-- Each transaction carries a `bank` label from the user's profile banks (catalog SBI, Kotak, Slice, HDFC, or a custom name); new creates/imports require an active one. Statement import works for any bank, catalog or custom
+- Each transaction carries a `bank` label from the user's profile banks (catalog SBI, Kotak, Slice, HDFC, ICICI, Axis, IDFC FIRST, or a custom name); new creates/imports require an active one. Statement import works for any bank, catalog or custom
 - Up to 10 custom categories; monthly budgets on spending categories; up to 8 dashboard budget picks
 - Multi-user: transactions and chat threads are scoped to the authenticated user
 - Chat assistant is read-only over transaction data (no write tools for money movement)

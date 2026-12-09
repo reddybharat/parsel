@@ -50,7 +50,9 @@ export function DataTable<TData>({
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id} className="border-0 hover:bg-transparent">
-              {headerGroup.headers.map((header) => (
+              {headerGroup.headers.map((header) => {
+                const pin = header.column.columnDef.meta?.sticky;
+                return (
                 <TableHead
                   key={header.id}
                   colSpan={header.colSpan}
@@ -63,18 +65,24 @@ export function DataTable<TData>({
                           ? "none"
                           : undefined
                   }
-                  style={{ width: header.column.columnDef.meta?.width }}
+                  style={{
+                    width: header.column.columnDef.meta?.width,
+                    ...(pin && { [pin.side]: pin.offset ?? 0 }),
+                  }}
                   className={cn(
                     "sticky top-0 z-10 h-9 border-b border-parsel-border bg-parsel-soft px-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-parsel-muted",
                     header.column.columnDef.meta?.align === "right" && "text-right",
-                    header.column.columnDef.meta?.stickyRight && "right-0 border-l border-parsel-border",
+                    // Pinned headers sit above the headers scrolling under them.
+                    pin && "z-[11]",
+                    pin?.divider && (pin.side === "right" ? "border-l" : "border-r"),
                   )}
                 >
                   {header.isPlaceholder
                     ? null
                     : flexRender(header.column.columnDef.header, header.getContext())}
                 </TableHead>
-              ))}
+                );
+              })}
             </TableRow>
           ))}
         </TableHeader>
@@ -108,19 +116,23 @@ export function DataTable<TData>({
                   rowClassName?.(row.original),
                 )}
               >
-                {row.getVisibleCells().map((cell) => (
+                {row.getVisibleCells().map((cell) => {
+                  const pin = cell.column.columnDef.meta?.sticky;
+                  return (
                   <TableCell
                     key={cell.id}
+                    style={pin && { [pin.side]: pin.offset ?? 0 }}
                     className={cn(
                       "border-b border-parsel-border px-3 py-2 text-[13px] text-parsel-text",
                       cell.column.columnDef.meta?.align === "right" && "text-right",
-                      cell.column.columnDef.meta?.stickyRight &&
-                        "sticky right-0 border-l border-parsel-border bg-parsel-surface",
+                      pin && "sticky z-[1] bg-parsel-surface",
+                      pin?.divider && (pin.side === "right" ? "border-l" : "border-r"),
                     )}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
-                ))}
+                  );
+                })}
               </TableRow>
             ))
           )}

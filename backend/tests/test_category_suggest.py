@@ -43,6 +43,13 @@ def test_merchant_key_same_merchant_different_refs():
     assert merchant_key("Swiggy") == upi
 
 
+def test_merchant_key_drops_icici_axis_idfc_codes():
+    assert merchant_key("UPI/DR/4123/SWIGGY/IDFB/swiggy@idfcbank/Payment") == "SWIGGY"
+    assert merchant_key("UPI/DR/4123/SWIGGY/UTIB/swiggy@axisbank/Payment") == "SWIGGY"
+    assert merchant_key("UPI/DR/4123/SWIGGY/ICIC/swiggy@icici/Payment") == "SWIGGY"
+    assert merchant_key("UPI/CR/4123/SWIGGY/IDFB/swiggy@idfcfirst") == "SWIGGY"
+
+
 def test_merchant_key_slice_style():
     text = "UPI-Credit-624528738839-BORA BHARAT RED DY-KKBK0000333-7002681900@slc-SR6d6948"
     assert merchant_key(text) == "BORA BHARAT RED"

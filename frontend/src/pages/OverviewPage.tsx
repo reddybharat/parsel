@@ -40,6 +40,7 @@ const DailySpendAreaChart = lazy(() =>
 );
 
 const SPEND_CHART_STORAGE_KEY = "parsel.overview.spendChart";
+const CHART_TITLE_ID = "overview-spend-chart-title";
 const SECTION_LABEL = "text-[11px] font-semibold uppercase tracking-wide text-parsel-secondary";
 const TILE = "flex min-h-0 flex-col overflow-hidden border border-parsel-border bg-parsel-surface p-3";
 const INVESTMENTS_CATEGORY = "Investments";
@@ -364,20 +365,26 @@ export function OverviewPage() {
           ) : null}
         </div>
         <div className="ov-balance-chart flex min-h-[9rem] min-w-0 flex-1 flex-col">
-          <OverviewPortfolioControls
-            className="mb-1"
-            chart={chart}
-            onChartChange={handleChartChange}
-            month={month}
-            onMonthChange={setMonth}
-            activeBanks={activeBanks}
-            selectedBanks={displaySelectedBanks}
-            onSelectedBanksChange={handleSelectedBanksChange}
-            categories={categories.map((item) => item.name)}
-            selectedCategory={chartCategory}
-            onSelectedCategoryChange={setChartCategory}
-          />
-          <div className="relative min-h-40 flex-1 lg:min-h-0">
+          {/* Wraps: the title shares the controls' row when it fits, else sits above it. */}
+          <div className="mb-1 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <p id={CHART_TITLE_ID} className={`${SECTION_LABEL} min-w-0 truncate`}>
+              {chart === "daily" ? "Spending per day · by bank" : `Spending per month · last ${TREND_MONTHS} months`}
+            </p>
+            <OverviewPortfolioControls
+              className="w-full lg:w-auto lg:flex-auto"
+              chart={chart}
+              onChartChange={handleChartChange}
+              month={month}
+              onMonthChange={setMonth}
+              activeBanks={activeBanks}
+              selectedBanks={displaySelectedBanks}
+              onSelectedBanksChange={handleSelectedBanksChange}
+              categories={categories.map((item) => item.name)}
+              selectedCategory={chartCategory}
+              onSelectedCategoryChange={setChartCategory}
+            />
+          </div>
+          <div role="group" aria-labelledby={CHART_TITLE_ID} className="relative min-h-40 flex-1 lg:min-h-0">
           {data ? (
             <Suspense fallback={<ChartSkeleton />}>
               <div className={chartLayer(chart === "monthly")} aria-hidden={chart !== "monthly"}>

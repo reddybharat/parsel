@@ -8,11 +8,11 @@ import { EmptyState } from "../components/feedback/EmptyState";
 import { LoadingState } from "../components/feedback/LoadingState";
 import { StatusAlert, type FeedbackMessage } from "../components/feedback/StatusAlert";
 import { AddBankDrawer } from "@/components/settings/AddBankDrawer";
+import { BankLogo } from "@/components/settings/BankLogo";
 import { ImportReviewTable } from "../components/transactions/ImportReviewTable";
 import { Button } from "@/components/ui/button";
 import { CountUp } from "@/components/ui/count-up";
 import { LatticeLoader } from "@/components/ui/lattice-loader";
-import { bankInitials, bankLogoSrc } from "@/lib/bankLogos";
 import { formatInrAmount } from "@/lib/format";
 import {
   Field,
@@ -61,17 +61,6 @@ const DONE_COUNT_STAGGER_MS = 80;
 function statementHint(bank: string): string {
   if (!bank) return "Pick a bank first.";
   return `${bank} statement as Excel, CSV or PDF. Excel or CSV reads most reliably.`;
-}
-
-function BankLogo({ bank }: { bank: string }) {
-  const src = bankLogoSrc(bank);
-  return src ? (
-    <img src={src} alt="" className="size-6 shrink-0" />
-  ) : (
-    <span className="grid size-6 shrink-0 place-items-center bg-parsel-avatar-bg text-[10px] font-semibold text-parsel-secondary">
-      {bankInitials(bank)}
-    </span>
-  );
 }
 
 /** Once per import, so it can afford a small moment: the check draws in and the totals count up. */
@@ -465,7 +454,7 @@ export function AddPage({
               </p>
             </div>
           )}
-          <section className={cn("p-6 md:p-8", reviewActive && "flex min-h-0 flex-1 flex-col")}>
+          <section className={cn(reviewActive ? "flex min-h-0 flex-1 flex-col p-4" : "p-6 md:p-8")}>
             <FieldGroup className={cn(reviewActive && "min-h-0 flex-1 gap-4")}>
               {reviewActive ? null : (
                 <>
@@ -569,8 +558,9 @@ export function AddPage({
                         CSV, Excel, or PDF
                       </FieldLabel>
 
+                      <div className="mb-3 flex flex-wrap items-end gap-3">
                       {setup && !LOCKABLE_FILE.test(fileName ?? "") ? null : (
-                      <div className="mb-3 max-w-xs">
+                      <div className="w-full max-w-xs">
                         <label
                           htmlFor="file-password"
                           className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-parsel-muted"
@@ -588,6 +578,24 @@ export function AddPage({
                         />
                       </div>
                       )}
+                        <div className="ml-auto flex items-center gap-3">
+                          {pendingFile ? null : (
+                            <span id="import-file-hint" className="text-xs text-parsel-muted">
+                              Choose a file first.
+                            </span>
+                          )}
+                          <Button
+                            type="button"
+                            className="gap-1.5"
+                            onClick={onStartFileImport}
+                            disabled={busyBulk || !importBank || !pendingFile}
+                            aria-describedby={pendingFile ? undefined : "import-file-hint"}
+                          >
+                            <Upload className="size-4" aria-hidden />
+                            Import
+                          </Button>
+                        </div>
+                      </div>
 
                       <input
                         id="bulk-csv"
@@ -640,24 +648,6 @@ export function AddPage({
                           {fileName ? "Choose another file" : "Choose file"}
                         </span>
                       </label>
-                      <div className="mt-3 flex flex-wrap items-center gap-3">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="w-fit gap-1.5"
-                          onClick={onStartFileImport}
-                          disabled={busyBulk || !importBank || !pendingFile}
-                          aria-describedby={pendingFile ? undefined : "import-file-hint"}
-                        >
-                          <Upload className="size-4" aria-hidden />
-                          Import
-                        </Button>
-                        {pendingFile ? null : (
-                          <span id="import-file-hint" className="text-xs text-parsel-muted">
-                            Choose a file first.
-                          </span>
-                        )}
-                      </div>
                     </Field>
 
                     {setup ? (
@@ -688,7 +678,8 @@ export function AddPage({
               ) : null}
 
               {reviewActive && (rowsLeft || !summary) ? (
-                <div className="fade-up flex min-h-0 flex-1 flex-col gap-3 border border-parsel-border p-4">
+                // One card around the review: a second bordered box here only took width from the table.
+                <div className="fade-up flex min-h-0 flex-1 flex-col gap-3">
                   {summary ? (
                     <ImportDone summary={summary} showLedgerLink={!setup} onAgain={resetBulkPreview} />
                   ) : null}
@@ -704,6 +695,10 @@ export function AddPage({
                         {readyCount === 0
                           ? "Set a category on each row (required). Red fields need a fix before you can import."
                           : `${readyCount} row${readyCount === 1 ? "" : "s"} ready. Select what to keep, then import.`}
+                      </p>
+                      <p className="mt-1 text-xs text-parsel-muted">
+                        Statement reading is still a work in progress and may get dates, amounts or descriptions wrong.
+                        Check each row before importing.
                       </p>
                       {balanceCheck && balanceCheck.reconciled < balanceCheck.checkable ? (
                         <p className="mt-1 text-xs text-parsel-danger-text">

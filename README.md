@@ -27,7 +27,7 @@ Drop in the statement your bank already emails you, check every row before it's 
 | **Dashboard** | Total bank balance, inflow, spending, investments, money left over and projected spend for the month. Daily or monthly spend charts with a category filter, budget cards for up to 8 categories, how fresh each bank's data is, and a one-line insight of the month. |
 | **Statement import** | Excel (`.xlsx`, password-protected too), CSV and PDF from any bank. Rows land in a review table with categories pre-filled from your own history, and nothing is saved until you import. |
 | **Ledger** | Search, filter, sort, add, edit and delete transactions. Export what you filtered to CSV. |
-| **Banks and categories** | The built-in banks (SBI, Kotak, HDFC, Slice) or any bank name you type. System categories plus up to 10 of your own, each with an optional monthly budget. |
+| **Banks and categories** | The built-in banks (SBI, Kotak, HDFC, Slice, ICICI, Axis, IDFC FIRST) or any bank name you type. System categories plus up to 10 of your own, each with an optional monthly budget. |
 | **Parsel AI** | Plain-English questions about your spending, answered with tables from your own data. |
 | **Everywhere else** | Light and dark theme saved to your account, and layouts that work on a phone. |
 

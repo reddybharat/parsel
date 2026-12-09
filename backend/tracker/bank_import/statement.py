@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+import textwrap
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Iterable, Optional
@@ -11,6 +12,7 @@ from typing import Iterable, Optional
 from tracker.bank_import.columns import (
     OPENING_BALANCE_LABELS,
     STATEMENT_END_MARKERS,
+    _match_header,
     default_category,
     map_header_row,
     normalize_header,
@@ -29,13 +31,16 @@ from tracker.bank_import.pdf_common import (
 COLUMN_SLACK = 2  # layout text shifts a column by a character or two between pages
 _DATE_TEXT = (
     r"\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})"
-    r"|\d{1,2}[\s-]+[A-Za-z]{3,9}[\s-]+['’]?(?:\d{4}|\d{2})"
+    r"|\d{1,2}[\s/-]+[A-Za-z]{3,9}[\s/-]+['’]?(?:\d{4}|\d{2})"
 )
 _DATE_RE = re.compile(_DATE_TEXT)
-# A row starts with its date, optionally after a row number (Kotak's `#` column).
+_FULL_DATE_RE = re.compile(rf"({_DATE_TEXT})(?!\d)")  # not a truncated `01/Jul/202`
+# Without a header, a row starts with its date, optionally after a row number (Kotak's `#` column).
 _ROW_START_RE = re.compile(rf"^\s*(?:\d{{1,5}}\s+)?({_DATE_TEXT})(?!\d)")
+# An amount may run into a code at the end of its line: Axis prints the balance glued to the branch (`690.58310`).
 _MONEY_RE = re.compile(
-    r"(?<![\w.,])(?:₹|Rs\.?\s*|INR\s*)?(\d[\d,]*\.\d{2})(?!\d)(?:\s?(cr|dr)\b)?", re.IGNORECASE
+    r"(?<![\w.,])(?:₹|Rs\.?\s*|INR\s*)?(\d[\d,]*\.\d{2})(?:(?!\d)|(?=\d+\s*$))(?:\s?(cr|dr)\b)?",
+    re.IGNORECASE,
 )
 _CHUNK_RE = re.compile(r"\S+(?: \S+)*")  # text between runs of 2+ spaces: one cell of layout text
 _OPENING_RE = re.compile(
@@ -137,6 +142,7 @@ class _PdfRow:
     is_debit: Optional[bool]
     balance: _Money
     parts: list[tuple[int, str]] = field(default_factory=list)  # (layout line number, narration text)
+    cells: list[str] = field(default_factory=list)  # narration cells on the date line
     anchor: Optional[int] = None  # where the row's date sits in the squashed plain text
 
 
@@ -151,30 +157,84 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
-def _read_header(line: str) -> tuple[bool, Optional[tuple[int, int]]]:
-    """(is a table header, description column span). Text in that span is the narration."""
-    chunks = list(_CHUNK_RE.finditer(line))
-    colmap = map_header_row([chunk.group() for chunk in chunks])
+@dataclass
+class _Columns:
+    """Where a header's columns sit in the layout text."""
+
+    text: tuple[int, int]  # narration cells start in this span; amounts start after it
+    date_start: int  # the transaction-date column
+
+
+def _chunks(line: str) -> list[tuple[int, int, str]]:
+    return [(c.start(), c.end(), c.group()) for c in _CHUNK_RE.finditer(line)]
+
+
+def _stitch(top: list[tuple[int, int, str]], lower: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    """A two-line header as one: each lower cell joins the top cell it sits under (`Withdra` + `wal (Dr)`)."""
+    cells = [list(cell) for cell in top]
+    for start, end, text in lower:
+        cell = next((c for c in cells if start < c[1] and end > c[0]), None)
+        if cell:
+            cell[0], cell[1], cell[2] = min(cell[0], start), max(cell[1], end), f"{cell[2]} {text}"
+    return [(start, end, text) for start, end, text in cells]
+
+
+def _columns(chunks: list[tuple[int, int, str]]) -> tuple[bool, Optional[_Columns]]:
+    """
+    (is a table header, its columns). Headers are often centred while narration is left-aligned
+    under them, so the narration span runs from the previous header cell's end to halfway to the next.
+    Halfway also absorbs pages whose columns drift a few characters from the header's page.
+    """
+    colmap = map_header_row([text for *_, text in chunks])
     if not colmap:
         return False, None
     idx = colmap.get("description")
     if idx is None:
         return True, None
-    end = chunks[idx + 1].start() if idx + 1 < len(chunks) else sys.maxsize
-    return True, (chunks[idx].start() - COLUMN_SLACK, end - COLUMN_SLACK)
+    prev_end = chunks[idx - 1][1] if idx else 0
+    next_start = chunks[idx + 1][0] if idx + 1 < len(chunks) else sys.maxsize
+    return True, _Columns((prev_end, (chunks[idx][1] + next_start) // 2), chunks[colmap["date"]][0])
 
 
-def _span_text(line: str, span: tuple[int, int]) -> str:
-    return " ".join(c.group() for c in _CHUNK_RE.finditer(line) if span[0] <= c.start() < span[1])
+def _read_header(lines: list[str], idx: int) -> tuple[Optional[int], Optional[_Columns]]:
+    """(index of the header's last line, or None when line idx starts no header; its columns)."""
+    chunks = _chunks(lines[idx])
+    is_header, columns = _columns(chunks)
+    if is_header:
+        return idx, columns
+    if sum(_match_header(text) is not None for *_, text in chunks) < 2:
+        return None, None
+    below = next((n for n in range(idx + 1, len(lines)) if lines[n].strip()), None)
+    if below is None:
+        return None, None
+    is_header, columns = _columns(_stitch(chunks, _chunks(lines[below])))
+    return (below, columns) if is_header else (None, None)
+
+
+def _is_placeholder(cell: str) -> bool:
+    return not re.search(r"[A-Za-z0-9]", cell)
+
+
+def _is_narration(cell: str) -> bool:
+    """A cell that isn't a date, an amount or a placeholder."""
+    return not _is_placeholder(cell) and not _DATE_RE.fullmatch(cell) and not _MONEY_RE.fullmatch(cell)
+
+
+def _span_cells(line: str, span: tuple[int, int]) -> list[str]:
+    """Cells starting in the span. Dates and amounts stay: inside the narration column they're narration."""
+    return [text for start, _, text in _chunks(line) if span[0] <= start < span[1] and not _is_placeholder(text)]
 
 
 def _free_text(line: str) -> str:
-    """Narration of a line read without columns: cells that aren't a date, an amount or a placeholder."""
-    return " ".join(
-        cell
-        for cell in (c.group() for c in _CHUNK_RE.finditer(line))
-        if re.search(r"[A-Za-z0-9]", cell) and not _DATE_RE.fullmatch(cell) and not _MONEY_RE.fullmatch(cell)
-    )
+    """Narration of a line read without columns."""
+    return " ".join(cell for *_, cell in _chunks(line) if _is_narration(cell))
+
+
+def _row_date(line: str, columns: _Columns) -> Optional[re.Match[str]]:
+    """The transaction date: the date under the date column, else the first one left of the narration."""
+    found = [m for m in _FULL_DATE_RE.finditer(line) if m.start() < columns.text[0]]
+    under = (m for m in found if m.start() >= columns.date_start - COLUMN_SLACK)
+    return next(under, found[0] if found else None)
 
 
 def _opening_balance(lines: list[str]) -> Optional[Decimal]:
@@ -201,8 +261,13 @@ def parse_statement_pages(layout_pages: list[str], plain_pages: list[str]) -> Re
     the last non-zero one before it the transaction amount. Narration comes from the header's
     description column, or from the whole line when no header is found (SBI prints none as text).
     Lines next to a row (no blank line between) are its wrapped narration.
+
+    Layout text drifts, so a cell from a column right of the narration (ICICI's Location) can land
+    inside its span. Cells seen right of the span on row lines are learned, and a date line's
+    narration is cut at the last learned cell (never its first cell).
     """
-    lines = [line for page in layout_pages for line in (*page.splitlines(), "")]
+    # Pages can sit at different indents (ICICI); a header's columns carry to pages that don't repeat it.
+    lines = [line for page in layout_pages for line in (*textwrap.dedent(page).splitlines(), "")]
     rows: list[_PdfRow] = []
     loose: list[tuple[int, str, Optional[int], Optional[int]]] = []  # (line, text, row above, row below)
     block: list[tuple[int, str, Optional[int]]] = []  # contiguous lines: (line, text, row index or None)
@@ -218,24 +283,32 @@ def parse_statement_pages(layout_pages: list[str], plain_pages: list[str]) -> Re
             loose.append((line_no, text, upper, below[0] if below else None))
         block.clear()
 
-    span: Optional[tuple[int, int]] = None
+    columns: Optional[_Columns] = None
+    learned: set[str] = set()  # cells right of the narration span on row lines (Location, Chq No)
+    header_end = -1
     for line_no, line in enumerate(lines):
+        if line_no <= header_end:
+            continue
         if rows and any(marker in normalize_header(line) for marker in STATEMENT_END_MARKERS):
             break
-        is_header, header_span = _read_header(line)
-        if is_header or not line.strip():
+        header_last, header_columns = _read_header(lines, line_no) if line.strip() else (None, None)
+        if header_last is not None or not line.strip():
             flush()
-            span = header_span if is_header else span
+            if header_last is not None:
+                header_end, columns = header_last, header_columns
             continue
-        start = _ROW_START_RE.match(line)
+        start = _row_date(line, columns) if columns else _ROW_START_RE.match(line)
         tokens = _money_tokens(line)
         if start:
-            tokens = [t for t in tokens if t.start >= (span[1] if span else start.end())]
+            tokens = [t for t in tokens if t.start >= (columns.text[1] if columns else start.end())]
         date_text = start.group(1) if start else ""
         iso = parse_dmy_date(date_text) or parse_mon_date(re.sub(r"[\s-]+", " ", date_text))
         amounts = [t for t in tokens[:-1] if t.value]
         if iso and amounts:
-            text = _span_text(line, span) if span else _free_text(line[start.end() : tokens[0].start])
+            cells = _span_cells(line, columns.text) if columns else []
+            if columns:
+                learned.update(filter(_is_narration, _span_cells(line, (columns.text[1], sys.maxsize))))
+            text = " ".join(cells) if columns else _free_text(line[start.end() : tokens[0].start])
             amount = amounts[-1]
             rows.append(
                 _PdfRow(
@@ -245,14 +318,20 @@ def parse_statement_pages(layout_pages: list[str], plain_pages: list[str]) -> Re
                     is_debit={"dr": True, "cr": False}.get(amount.marker),
                     balance=tokens[-1],
                     parts=[(line_no, text)] if text else [],
+                    cells=cells,
                 )
             )
             block.append((line_no, text, len(rows) - 1))
         elif not _money_tokens(line):  # summary and opening-balance lines aren't narration
-            text = _span_text(line, span) if span else _free_text(line)
+            text = " ".join(_span_cells(line, columns.text)) if columns else _free_text(line)
             if text:
                 block.append((line_no, text, None))
     flush()
+
+    for row in rows:
+        cut = next((i for i in range(len(row.cells) - 1, 0, -1) if row.cells[i] in learned), None)
+        if cut is not None:
+            row.parts[0] = (row.parts[0][0], " ".join(row.cells[:cut]))
 
     plain = _squash("\n".join(plain_pages))
     cursor = 0

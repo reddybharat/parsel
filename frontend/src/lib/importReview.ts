@@ -28,7 +28,7 @@ function categoryKey(name: string): string {
   return normalizeCategory(name).toLocaleLowerCase();
 }
 
-function parseAmount(raw: string): number | null {
+export function parseAmount(raw: string): number | null {
   const s = raw.trim().replace(/,/g, "").replace(/₹/g, "");
   if (!s) return null;
   const value = Number(s);
