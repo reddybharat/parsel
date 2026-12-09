@@ -558,8 +558,9 @@ export function AddPage({
                         CSV, Excel, or PDF
                       </FieldLabel>
 
+                      <div className="mb-3 flex flex-wrap items-end gap-3">
                       {setup && !LOCKABLE_FILE.test(fileName ?? "") ? null : (
-                      <div className="mb-3 max-w-xs">
+                      <div className="w-full max-w-xs">
                         <label
                           htmlFor="file-password"
                           className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-parsel-muted"
@@ -577,6 +578,24 @@ export function AddPage({
                         />
                       </div>
                       )}
+                        <div className="ml-auto flex items-center gap-3">
+                          {pendingFile ? null : (
+                            <span id="import-file-hint" className="text-xs text-parsel-muted">
+                              Choose a file first.
+                            </span>
+                          )}
+                          <Button
+                            type="button"
+                            className="gap-1.5"
+                            onClick={onStartFileImport}
+                            disabled={busyBulk || !importBank || !pendingFile}
+                            aria-describedby={pendingFile ? undefined : "import-file-hint"}
+                          >
+                            <Upload className="size-4" aria-hidden />
+                            Import
+                          </Button>
+                        </div>
+                      </div>
 
                       <input
                         id="bulk-csv"
@@ -629,24 +648,6 @@ export function AddPage({
                           {fileName ? "Choose another file" : "Choose file"}
                         </span>
                       </label>
-                      <div className="mt-3 flex flex-wrap items-center gap-3">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="w-fit gap-1.5"
-                          onClick={onStartFileImport}
-                          disabled={busyBulk || !importBank || !pendingFile}
-                          aria-describedby={pendingFile ? undefined : "import-file-hint"}
-                        >
-                          <Upload className="size-4" aria-hidden />
-                          Import
-                        </Button>
-                        {pendingFile ? null : (
-                          <span id="import-file-hint" className="text-xs text-parsel-muted">
-                            Choose a file first.
-                          </span>
-                        )}
-                      </div>
                     </Field>
 
                     {setup ? (
