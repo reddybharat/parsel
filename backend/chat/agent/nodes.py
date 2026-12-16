@@ -7,9 +7,9 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END
 from langgraph.types import Command, interrupt
 
-from chat.agent.llm import get_llm
+from chat.agent.llm import get_user_llm
 from chat.agent.prompt import SYSTEM_PROMPT_TEMPLATE
-from chat.agent.replies import TECHNICAL_ERROR_REPLY, final_user_reply
+from chat.agent.replies import final_user_reply, reply_for_error
 from chat.agent.state import AgentState
 from chat.agent.tools import AGENT_USER_ID, ALL_TOOLS
 from common.logger import get_logger
@@ -17,10 +17,10 @@ from common.logger import get_logger
 logger = get_logger(__name__)
 
 
-def _get_inner_agent(user_id: str):
+async def _get_inner_agent(user_id: str):
     """Build the inner agent with a system prompt scoped to this user."""
     logger.info("Building inner agent (LLM + tools) for user_id=%s", user_id)
-    llm = get_llm()
+    llm = await get_user_llm(uuid.UUID(user_id))
     logger.info("LLM initialized: %s", type(llm).__name__)
     agent = create_agent(
         model=llm,
@@ -35,18 +35,18 @@ async def agent_node(state: AgentState) -> Command:
     """Run the inner LLM agent, then route to wait_user for continue/exit."""
     user_id = state["user_id"]
     logger.info("agent_node called with %d messages user_id=%s", len(state["messages"]), user_id)
-    inner = _get_inner_agent(user_id)
 
-    logger.info("Invoking inner agent...")
     token = AGENT_USER_ID.set(uuid.UUID(user_id))
     try:
+        inner = await _get_inner_agent(user_id)
+        logger.info("Invoking inner agent...")
         result = await inner.ainvoke({"messages": state["messages"]})
-    except Exception:
+    except Exception as exc:
         # Raising here leaves the checkpoint stuck on a failed "agent" task, so the next
         # resume re-runs the old question and drops the new one. Reply instead.
         logger.exception("Inner agent failed user_id=%s", user_id)
         return Command(
-            update={"messages": [AIMessage(content=TECHNICAL_ERROR_REPLY)]},
+            update={"messages": [AIMessage(content=reply_for_error(exc))]},
             goto="wait_user",
         )
     finally:

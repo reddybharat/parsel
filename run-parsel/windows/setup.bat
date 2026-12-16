@@ -3,6 +3,8 @@ rem Parsel setup and update: gets the latest code, installs missing programs and
 rem packages, writes backend\.env once, and creates or upgrades the database.
 rem Safe to run again at any time; that is how you update Parsel.
 setlocal
+rem Mirrors DEFAULT_OLLAMA_MODEL in backend/chat/ai_settings.py.
+set "OLLAMA_MODEL=qwen3.5:4b"
 cd /d "%~dp0..\.."
 title Parsel setup
 
@@ -13,10 +15,10 @@ echo.
 
 rem ---- 0. Latest code ---------------------------------------------------------
 if "%~1"=="--pulled" (
-  echo [0/5] Latest code ... updated
+  echo [0/6] Latest code ... updated
   goto :code_done
 )
-<nul set /p "=[0/5] Latest code ... "
+<nul set /p "=[0/6] Latest code ... "
 if not exist .git (
   echo skipped: not a git download. To update, download the new version and copy the data folder into it.
   goto :code_done
@@ -38,7 +40,7 @@ git pull --ff-only origin release && (call "%~f0" --pulled & exit /b) || (call :
 :code_done
 
 rem ---- 1. Python ---------------------------------------------------------------
-<nul set /p "=[1/5] Python 3.11+ ... "
+<nul set /p "=[1/6] Python 3.11+ ... "
 call :python_version
 if defined PYV (
   echo found %PYV%
@@ -57,7 +59,7 @@ echo       installed %PYV%
 :python_ok
 
 rem ---- 2. Node.js --------------------------------------------------------------
-<nul set /p "=[2/5] Node.js 18+ ... "
+<nul set /p "=[2/6] Node.js 18+ ... "
 call :node_version
 if defined NODEV (
   echo found %NODEV%
@@ -76,7 +78,7 @@ echo       installed %NODEV%
 :node_ok
 
 rem ---- 3. Backend packages -----------------------------------------------------
-echo [3/5] Backend packages (can take a few minutes the first time) ...
+echo [3/6] Backend packages (can take a few minutes the first time) ...
 if not exist venv\Scripts\python.exe (
   python -m venv venv || goto :fail
 )
@@ -84,7 +86,7 @@ venv\Scripts\python.exe -m pip install --disable-pip-version-check -q -r backend
 echo       up to date
 
 rem ---- 4. Frontend packages ----------------------------------------------------
-echo [4/5] Frontend packages ...
+echo [4/6] Frontend packages ...
 pushd frontend
 call npm install --no-audit --no-fund --loglevel=error
 if errorlevel 1 (
@@ -95,8 +97,12 @@ popd
 echo       up to date
 
 rem ---- 5. Settings and database ------------------------------------------------
-echo [5/5] Settings and database ...
+echo [5/6] Settings and database ...
 venv\Scripts\python.exe run-parsel\configure.py || goto :fail
+
+rem ---- 6. Local AI (optional; a failure here never fails setup) ---------------
+<nul set /p "=[6/6] Local AI (optional) ... "
+call :setup_ollama
 
 echo.
 echo ============================================
@@ -111,6 +117,44 @@ echo.
 echo Setup did not finish. Fix the problem above, then run setup.bat again.
 pause
 exit /b 1
+
+:setup_ollama
+where ollama >nul 2>&1 && venv\Scripts\python.exe run-parsel\open_browser.py --wait ollama 1 && ollama show %OLLAMA_MODEL% >nul 2>&1 && (
+  echo done
+  exit /b 0
+)
+echo.
+set "AI_ANSWER="
+set /p "AI_ANSWER=      Set up local AI? Installs Ollama and downloads %OLLAMA_MODEL% (about 4 GB). [y/N] "
+if /i not "%AI_ANSWER%"=="y" (
+  echo       skipped. Run setup again to add it later.
+  exit /b 0
+)
+where ollama >nul 2>&1 && goto :ollama_installed
+where winget >nul 2>&1 || (
+  echo       winget is missing. Install Ollama from https://ollama.com/download, then run setup again.
+  exit /b 0
+)
+winget install -e --id Ollama.Ollama --accept-package-agreements --accept-source-agreements
+call :refresh_path
+where ollama >nul 2>&1 || (
+  echo       Ollama didn't install. Install it from https://ollama.com/download, then run setup again.
+  exit /b 0
+)
+:ollama_installed
+venv\Scripts\python.exe run-parsel\open_browser.py --wait ollama 1 && goto :ollama_running
+start "" /b cmd /c "ollama serve >nul 2>&1"
+venv\Scripts\python.exe run-parsel\open_browser.py --wait ollama 30 || (
+  echo       Ollama didn't start. Run setup again to retry.
+  exit /b 0
+)
+:ollama_running
+ollama pull %OLLAMA_MODEL% || (
+  echo       download failed; run setup again to retry
+  exit /b 0
+)
+echo       done
+exit /b 0
 
 :pull_failed
 echo.

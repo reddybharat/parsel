@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 import json
 import re
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import text
 
-from chat.agent.llm import ainvoke_with_retry, get_llm
+from chat.agent.llm import ainvoke_with_retry, get_user_llm
+from chat.ai_settings import get_ai_settings
 from common.base import UTCDateTime
 from common.database import get_connection, get_readonly_connection
 from common.logger import get_logger
@@ -24,6 +26,8 @@ from tracker.constants import (
 logger = get_logger(__name__)
 
 INSIGHT_MAX_WORDS = 30
+# Above a cold model load on a typical laptop; the insight card loads on its own.
+INSIGHT_LLM_TIMEOUT_S = 30
 # Bump when fact selection changes so insights cached under the old rules regenerate.
 INSIGHT_RULES_VERSION = 2
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -190,21 +194,24 @@ def build_questions(facts: dict[str, Any]) -> list[str]:
     ]
 
 
-async def _phrase(facts: dict[str, Any], user_id: uuid.UUID) -> str:
+async def _phrase(facts: dict[str, Any], user_id: uuid.UUID) -> tuple[str, bool]:
+    """(sentence, cacheable). A model error or timeout gives the template, not cached, so the next visit retries."""
     prompt = (
         f"Write exactly one sentence of at most {INSIGHT_MAX_WORDS} words about this month's spending. "
         "Use only the facts below, copy numbers exactly as written, and give no advice.\n\n"
         f"{facts_text(facts)}"
     )
     try:
-        response = await ainvoke_with_retry(get_llm(), prompt)
-        sentence = " ".join(str(getattr(response, "content", "")).split()).strip('"')
-        if numbers_are_grounded(sentence, facts):
-            return sentence
-        logger.warning("Insight sentence had ungrounded numbers; using template (user=%s, month=%s)", user_id, facts["month_start"])
+        llm = await get_user_llm(user_id)
+        response = await asyncio.wait_for(ainvoke_with_retry(llm, prompt), INSIGHT_LLM_TIMEOUT_S)
     except Exception:  # noqa: BLE001 - any LLM failure falls back to the template
         logger.warning("Insight LLM failed; using template (user=%s, month=%s)", user_id, facts["month_start"], exc_info=True)
-    return template_sentence(facts)
+        return template_sentence(facts), False
+    sentence = " ".join(str(getattr(response, "content", "")).split()).strip('"')
+    if numbers_are_grounded(sentence, facts):
+        return sentence, True
+    logger.warning("Insight sentence had ungrounded numbers; using template (user=%s, month=%s)", user_id, facts["month_start"])
+    return template_sentence(facts), True
 
 
 def _bounds(month_start: date) -> dict[str, date]:
@@ -319,6 +326,8 @@ async def get_monthly_insight(user_id: uuid.UUID, month: str) -> dict[str, Any] 
     fingerprint, month_txn_count = await _load_fingerprint(user_id, bounds)
     if month_txn_count == 0:
         return None
+    ai = await get_ai_settings(user_id)
+    fingerprint = f"{fingerprint}:{'ollama:' + str(ai.model) if ai.enabled else 'off'}"
 
     cached = await _load_cached(user_id, month_start)
     if cached and cached["fingerprint"] == fingerprint:
@@ -335,7 +344,11 @@ async def get_monthly_insight(user_id: uuid.UUID, month: str) -> dict[str, Any] 
         return None
     facts["top_description"] = await _load_top_description(user_id, bounds, facts["category"])
 
-    sentence = await _phrase(facts, user_id)
-    questions = build_questions(facts)
+    if not ai.enabled:
+        sentence, questions, cacheable = template_sentence(facts), [], True
+    else:
+        (sentence, cacheable), questions = await _phrase(facts, user_id), build_questions(facts)
+    if not cacheable:
+        return _response(sentence, facts, questions, datetime.now(timezone.utc))
     generated_at = await _store(user_id, month_start, fingerprint, sentence, facts, questions)
     return _response(sentence, facts, questions, generated_at)

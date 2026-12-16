@@ -16,7 +16,7 @@ Drop in the statement your bank already emails you, check every row before it's 
 ## Why Parsel
 
 - **Works with any bank.** Excel, CSV and PDF statements are read from their column headers and layout, not from a per-bank template. Every row is checked against the statement's running balance, so you know the import is right before you save it.
-- **Your data stays home.** One file, `data/parsel.db`, on your machine. The AI features are optional, and without an API key nothing leaves your computer.
+- **Your data stays home.** One file, `data/parsel.db`, on your machine. Parsel AI is optional, off until you turn it on, and runs on your computer with Ollama, so nothing leaves it.
 - **Answers from your own ledger.** Ask "how much did I spend on dining in Kotak last month?" and Parsel AI writes a query against your transactions, in a read-only sandbox that can only see your rows.
 
 ## What it does
@@ -62,10 +62,10 @@ git clone -b release https://github.com/reddybharat/parsel.git
 | Mac | Double-click `run-parsel/macos/setup.command`. If macOS says it can't be opened, right-click it, choose **Open**, then **Open** again |
 | Linux (Ubuntu 24.04+, Debian 12+) | In a terminal in the Parsel folder: `bash run-parsel/linux/setup.sh` |
 
-Setup prints each step (`[1/5] Python 3.11+ ... found 3.12.4`), and if a step fails it tells you what to do.
+Setup prints each step (`[1/6] Python 3.11+ ... found 3.12.4`), and if a step fails it tells you what to do.
 
 - **Python or Node.js missing?** Setup installs them: winget on Windows, Homebrew on a Mac (it tells you how to get Homebrew if you don't have it), apt on Linux (it asks for your password). On other Linux systems, or releases too old for Python 3.11 and Node.js 18, it points you to python.org and nodejs.org.
-- **Groq API key.** Setup asks for one; it's free at [console.groq.com/keys](https://console.groq.com/keys). Only Parsel AI and the dashboard's insight sentence use it, so press Enter to skip if you like. To add one later, paste it after `GROQ_API_KEY=` in `backend/.env` and restart Parsel.
+- **Local AI (optional).** The last step asks whether to set up Parsel AI. Answer `y` and setup installs [Ollama](https://ollama.com) and downloads the `qwen3.5:4b` model (about 4 GB); anything else skips it, and everything else in Parsel works without it. Run setup again to add it later. Each account then turns Parsel AI on in onboarding or in Settings, and picks the model in the Chat header.
 
 ### 3. Start Parsel
 
@@ -75,11 +75,13 @@ Setup prints each step (`[1/5] Python 3.11+ ... found 3.12.4`), and if a step fa
 | Mac | Double-click `run-parsel/macos/start.command` |
 | Linux | `bash run-parsel/linux/start.sh` |
 
-Your browser opens [http://localhost:5173](http://localhost:5173) once Parsel is ready. The first time, create an account (it exists only on your computer) and the guided setup takes over. Keep the window open while you use Parsel; close it, or press Ctrl+C, to stop.
+Start launches Ollama first if it's installed, then the backend, and your browser opens [http://localhost:5173](http://localhost:5173) once Parsel is ready. The first time, create an account (it exists only on your computer) and the guided setup takes over. Keep the window open while you use Parsel; close it, or press Ctrl+C, to stop.
 
 ### Updating
 
 Run setup again. It downloads the latest `release` code, restarts itself, updates packages, and backs up your database before upgrading it. Steps that are already done get skipped, and your settings and data are kept.
+
+**Upgrading from a version that used Groq:** run setup again, because Parsel AI now needs the `langchain-ollama` package. Parsel AI runs on Ollama now and starts off for every account; a `GROQ_API_KEY` left in `backend/.env` is ignored. Cloud providers come back in a later release.
 
 **If you used the zip:** download and unzip the new zip, copy the `data` folder and `backend/.env` from your old Parsel folder into the new one, run setup in the new folder, and only then delete the old folder.
 
@@ -95,9 +97,9 @@ Everything is in [`run-parsel/`](run-parsel/): one folder per OS with a `setup` 
 
 | Script | What it does |
 |---|---|
-| `windows/setup.bat`, `macos/setup.command`, `linux/setup.sh` | Install and update in one, safe to re-run. `[0/5]` pulls the latest `release` code if this is a Git copy, then restarts itself; `[1/5]`–`[2/5]` find or install Python 3.11+ and Node.js 18+; `[3/5]` creates `venv` and installs backend packages; `[4/5]` runs `npm install`; `[5/5]` runs `configure.py` |
+| `windows/setup.bat`, `macos/setup.command`, `linux/setup.sh` | Install and update in one, safe to re-run. `[0/6]` pulls the latest `release` code if this is a Git copy, then restarts itself; `[1/6]`–`[2/6]` find or install Python 3.11+ and Node.js 18+; `[3/6]` creates `venv` and installs backend packages; `[4/6]` runs `npm install`; `[5/6]` runs `configure.py`; `[6/6]` offers to install Ollama and download `qwen3.5:4b` (a failure here never fails setup) |
 | `windows/start.bat`, `macos/start.command`, `linux/start.sh` | Starts the backend (port 8000) in the background and the frontend (port 5173) in the window, then opens your browser. Closing the window stops both. Tells you to run setup first if it hasn't been run |
-| `configure.py` | Writes `backend/.env` with a random `JWT_SECRET` and your Groq key, only if the file doesn't exist yet, then creates or upgrades the database (backing it up first) |
+| `configure.py` | Writes `backend/.env` with a random `JWT_SECRET`, only if the file doesn't exist yet, then creates or upgrades the database (backing it up first) |
 | `open_browser.py` | Waits until port 5173 answers, then opens [http://localhost:5173](http://localhost:5173) |
 
 </details>
@@ -120,20 +122,20 @@ You still review and edit every row before anything is saved.
 
 ## Privacy
 
-Your data stays in `data/parsel.db` on your machine. The only exception is optional: if you add a Groq API key, Parsel AI sends your question and the rows its queries return to Groq, and the dashboard insight sends that month's summary figures. Without a key nothing leaves your computer, and the insight falls back to a template sentence.
+Your data stays in `data/parsel.db` on your machine, and nothing is sent out. Parsel AI is off by default and set per account. When an account turns it on, Chat and the dashboard insight run on a model in Ollama on this computer. With it off, the insight is a template sentence.
 
 The database file is not encrypted, so treat it like any other private document.
 
 ## How it's built
 
-![Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Parsel AI agent; both use one local SQLite file, and only the optional Groq calls leave the computer.](docs/diagrams/architecture.svg)
+![Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Parsel AI agent; both use one local SQLite file, and Parsel AI calls a local Ollama model.](docs/diagrams/architecture.svg)
 
 | Layer | Tech |
 |---|---|
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui (Radix), TanStack Query and Table, Recharts |
 | Backend | Python, FastAPI, SQLAlchemy (async), Pydantic, JWT auth with bcrypt |
 | Storage | SQLite (WAL mode), plain-SQL migrations applied on startup |
-| AI | LangGraph agent on Groq (`openai/gpt-oss-120b` by default) |
+| AI | LangGraph agent on a local Ollama model (`qwen3.5:4b` by default), off until each account turns it on |
 | Parsing | pypdf, openpyxl, msoffcrypto-tool |
 
 Parts worth a look:
@@ -154,7 +156,7 @@ The rest of this README is the manual setup, for working on Parsel itself. Comma
 
 - **Python** 3.11+ (3.12 recommended), whose built-in SQLite is 3.35+ (every python.org build is)
 - **Node.js** 18+ and npm
-- **Groq API key**, only for Parsel AI and the dashboard insight
+- **[Ollama](https://ollama.com)** with a chat model that supports tools (`ollama pull qwen3.5:4b`), only for Parsel AI and the dashboard insight
 
 ### Install
 
@@ -207,8 +209,7 @@ npm run dev
 | Variable | Required | Purpose |
 |---|---|---|
 | `JWT_SECRET` | Yes | Signs access tokens. Use a long random string |
-| `GROQ_API_KEY` | For AI | Parsel AI and the dashboard insight |
-| `GROQ_MODEL` | No | Groq model id (default `openai/gpt-oss-120b`) |
+| `OLLAMA_HOST` | No | Ollama server for Parsel AI (default `http://localhost:11434`) |
 | `DATABASE_PATH` | No | Absolute path of the SQLite file (default `<repo>/data/parsel.db`) |
 | `JWT_EXPIRE_MINUTES` | No | Access token lifetime (default `10`; active sessions refresh themselves) |
 | `ENV` | No | `production` turns off `/docs`, `/redoc` and `/openapi.json` |

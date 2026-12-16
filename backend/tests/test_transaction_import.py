@@ -51,9 +51,8 @@ def _no_existing_duplicates():
 
 
 @pytest.fixture(autouse=True)
-def _no_category_history(monkeypatch):
-    """Statement previews default to no ledger history and no Groq, so categories stay blank."""
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+def _no_category_history():
+    """Statement previews default to no ledger history, so categories stay blank."""
     with patch(
         "tracker.category_service._load_history",
         new=AsyncMock(return_value=[]),

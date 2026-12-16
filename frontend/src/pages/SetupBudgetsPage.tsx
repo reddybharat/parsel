@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import type { Category } from "@/lib/types";
 
 const BUDGET_ROUND_TO = 500;
-const FINISH_PATH = "/overview?welcome=1";
+const NEXT_PATH = "/setup/ai";
 
 function suggestLimits(categories: Category[], income: number): Record<string, number> {
   const out: Record<string, number> = {};
@@ -47,8 +47,8 @@ export function SetupBudgetsPage(): JSX.Element {
     setApplied((current) => (current.income === income ? current : { income, previous: current.income }));
   }
 
-  function finish(): void {
-    navigate(FINISH_PATH, { replace: true });
+  function next(): void {
+    navigate(NEXT_PATH);
   }
 
   return (
@@ -58,10 +58,10 @@ export function SetupBudgetsPage(): JSX.Element {
       hint="You can change budgets any time in Settings."
       actions={
         <>
-          <Button type="button" variant="ghost" onClick={finish}>
+          <Button type="button" variant="ghost" onClick={next}>
             Skip for now
           </Button>
-          {/* CategoryLimits portals its status and "Save budgets & finish" in here. */}
+          {/* CategoryLimits portals its status and "Save budgets & continue" in here. */}
           <div ref={setSaveBarEl} className="contents" />
         </>
       }
@@ -110,8 +110,8 @@ export function SetupBudgetsPage(): JSX.Element {
             categories={categories}
             initialLimits={suggestions}
             countFrom={suggestions ? previousSuggestions ?? {} : undefined}
-            submitLabel="Save budgets & finish"
-            onSaved={finish}
+            submitLabel="Save budgets & continue"
+            onSaved={next}
             saveBarTarget={saveBarEl}
             idleHint="Enter your income or any amount"
           />

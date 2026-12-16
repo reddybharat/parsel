@@ -4,7 +4,7 @@ and only the current user's rows."""
 import json
 import uuid
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -146,7 +146,7 @@ async def test_full_chat_turn_passes_the_signed_in_user_to_the_query():
         )
     )
     try:
-        with patch("chat.agent.nodes.get_llm", return_value=model):
+        with patch("chat.agent.nodes.get_user_llm", new=AsyncMock(return_value=model)):
             reply, thread_id = await start_turn("How many transactions do I have?", user_id=alice)
         assert reply == "You have 2 transactions."
 

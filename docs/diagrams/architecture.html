@@ -59,7 +59,7 @@
     <div class="diagram-container">
       <svg viewBox="0 112 1280 528" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
         <title id="architecture-title">How Parsel runs on your machine</title>
-        <desc id="architecture-desc">The browser loads the React app, which calls the FastAPI tracker and chat agent; both use one local SQLite file, and only the optional Groq calls leave the computer.</desc>
+        <desc id="architecture-desc">The browser loads the React app, which calls the FastAPI tracker and chat agent; both use one local SQLite file, and Parsel AI calls a local Ollama model; nothing leaves the computer.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#525252"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#00728a"/></marker>
@@ -69,7 +69,7 @@
         <rect y="112" width="1280" height="528" fill="#f3f3f3"/>
 
         <!-- Zones (before arrows and nodes) -->
-        <rect x="32" y="148" width="976" height="408" fill="none" stroke="rgba(10,10,10,0.30)" stroke-width="1" stroke-dasharray="4,4"/>
+        <rect x="32" y="148" width="1216" height="408" fill="none" stroke="rgba(10,10,10,0.30)" stroke-width="1" stroke-dasharray="4,4"/>
         <rect x="476" y="152" width="88" height="12" fill="#f3f3f3"/>
         <text x="520" y="161" fill="#666666" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.14em">YOUR COMPUTER</text>
 
@@ -142,13 +142,13 @@
         <text x="880" y="356" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">SQLite file</text>
         <text x="880" y="372" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">data/parsel.db</text>
 
-        <!-- Node: Groq (external, optional) -->
+        <!-- Node: Ollama (local, optional) -->
         <rect x="1056" y="316" width="176" height="72" fill="#f3f3f3"/>
         <rect x="1056" y="316" width="176" height="72" fill="rgba(10,10,10,0.02)" stroke="rgba(10,10,10,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
         <rect x="1064" y="324" width="28" height="12" fill="transparent" stroke="rgba(10,10,10,0.22)" stroke-width="0.8"/>
-        <text x="1078" y="333" fill="#666666" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-        <text x="1144" y="356" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Groq LLM</text>
-        <text x="1144" y="372" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">only if GROQ_API_KEY</text>
+        <text x="1078" y="333" fill="#666666" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+        <text x="1144" y="356" fill="#0a0a0a" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Ollama</text>
+        <text x="1144" y="372" fill="#525252" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">:11434 · if AI is on</text>
 
         <!-- Legend strip -->
         <line x1="32" y1="580" x2="1248" y2="580" stroke="rgba(10,10,10,0.10)" stroke-width="0.8"/>
@@ -161,13 +161,13 @@
         <text x="200" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">App component</text>
 
         <rect x="332" y="608" width="14" height="10" fill="rgba(10,10,10,0.02)" stroke="rgba(10,10,10,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
-        <text x="352" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">Optional external</text>
+        <text x="352" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">Optional, local</text>
 
         <line x1="504" y1="613" x2="532" y2="613" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <text x="540" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">HTTP API call</text>
 
         <line x1="672" y1="613" x2="700" y2="613" stroke="#2e5aa8" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
-        <text x="708" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">Leaves your computer (optional)</text>
+        <text x="708" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">Only when Parsel AI is on</text>
 
         <line x1="928" y1="613" x2="956" y2="613" stroke="#00728a" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
         <text x="964" y="616" fill="#525252" font-size="8.5" font-family="'JetBrains Mono', monospace">Sandboxed, user-scoped query</text>

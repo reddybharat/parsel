@@ -17,7 +17,7 @@ from typing import List
 from langchain_core.prompts import PromptTemplate
 from langchain_core.tools import tool
 
-from chat.agent.llm import ainvoke_with_retry, get_llm
+from chat.agent.llm import ainvoke_with_retry, get_user_llm
 from chat.agent.prompt import QUERY_CHECKER_PROMPT_TEMPLATE
 from chat.agent.db_config import (
     SQL_DIALECT,
@@ -79,7 +79,7 @@ async def query_checker(query: str) -> str:
     """
     logger.info("query_checker called: %s", query[:200])
     try:
-        llm = get_llm()
+        llm = await get_user_llm(AGENT_USER_ID.get())
         allowed_tables = ", ".join(SQL_TABLE_NAMES_LIST)
         schema_context = "\n\n".join(
             SQL_TABLES_SCHEMA_DICT[t] for t in SQL_TABLE_NAMES_LIST if t in SQL_TABLES_SCHEMA_DICT

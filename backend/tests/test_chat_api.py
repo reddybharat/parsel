@@ -13,6 +13,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret-key-for-pytest-only!!")
 from auth.deps import get_current_user
 from auth.models import User
 from auth.security import hash_password
+from chat.ai_settings import AiSettings
 from chat.exceptions import UnknownThreadError
 from main import app
 
@@ -39,6 +40,16 @@ def auth_override():
     app.dependency_overrides[get_current_user] = override
     yield
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def ai_on():
+    """This made-up user has no DB row; the AI-off gate is covered in test_ai_settings.py."""
+    with patch(
+        "chat.router.chat.get_ai_settings",
+        new=AsyncMock(return_value=AiSettings(enabled=True, model="qwen3.5:4b")),
+    ):
+        yield
 
 
 @pytest.fixture

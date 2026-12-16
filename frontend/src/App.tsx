@@ -15,6 +15,7 @@ import { LandingPage } from "./pages/LandingPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SetupAiPage } from "./pages/SetupAiPage";
 import { SetupBudgetsPage } from "./pages/SetupBudgetsPage";
 import { SetupCategoriesPage } from "./pages/SetupCategoriesPage";
 import { SetupImportPage } from "./pages/SetupImportPage";
@@ -44,6 +45,7 @@ export default function App() {
                 <Route path="/setup/import" element={<SetupImportPage />} />
                 <Route path="/setup/categories" element={<SetupCategoriesPage />} />
                 <Route path="/setup/budgets" element={<SetupBudgetsPage />} />
+                <Route path="/setup/ai" element={<SetupAiPage />} />
                 <Route element={<AuthenticatedShell />}>
                   <Route path="/overview" element={<OverviewPage />} />
                   <Route path="/ledger/search" element={<SearchPage />} />

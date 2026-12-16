@@ -1,4 +1,5 @@
 import { FormEvent, KeyboardEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, ArrowUpRight, Check, ChevronDown, Copy, SquarePen, Square } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Link, useSearchParams } from "react-router-dom";
@@ -18,10 +19,30 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { LatticeLoader } from "@/components/ui/lattice-loader";
+import {
+  DEFAULT_OLLAMA_MODEL,
+  aiModelsQueryOptions,
+  aiSettingsQueryKey,
+  aiSettingsQueryOptions,
+  useUpdateAiSettings,
+} from "@/lib/aiSettingsQuery";
+import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 
 const LEDGER_SEARCH_PATH = "/ledger/search";
+const AI_SETTINGS_PATH = "/settings#ai";
+const BYTES_PER_GB = 1e9;
 const COPIED_RESET_MS = 1500;
 const STOPWATCH_TICK_MS = 100;
 /** New chat fades the old thread out this long before the empty state. */
@@ -234,6 +255,83 @@ function StoppedRow() {
   );
 }
 
+/** Header model picker: installed Ollama models, applied to the next message. */
+function ModelPicker({ model, onError }: { model: string; onError: (message: string) => void }): JSX.Element {
+  const models = useQuery(aiModelsQueryOptions());
+  const update = useUpdateAiSettings();
+  const ollama = models.data?.ollama;
+
+  let empty: string | null = null;
+  if (models.isPending) empty = "Checking Ollama…";
+  else if (models.isError || !ollama?.running) empty = "Ollama isn't running. Restart Parsel to have it started for you.";
+  else if (ollama.models.length === 0) empty = `No models yet. Run ollama pull ${DEFAULT_OLLAMA_MODEL}.`;
+
+  return (
+    <DropdownMenu onOpenChange={(open) => open && void models.refetch()}>
+      <DropdownMenuTrigger
+        className="press -my-1 flex h-[30px] min-w-0 items-center gap-2 border border-parsel-border bg-parsel-surface px-2.5 text-xs text-parsel-text hover:border-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:opacity-50"
+        disabled={update.isPending}
+        aria-label={`Model: ${model}. Change model`}
+      >
+        <span className="truncate">{model}</span>
+        <span className="text-[11px] text-parsel-muted">local</span>
+        <ChevronDown className="size-3.5 shrink-0 text-parsel-muted" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-[min(360px,calc(100vw-2rem))] p-0">
+        <DropdownMenuLabel className="flex items-baseline gap-2 px-3.5 pb-1 pt-2.5">
+          <span className="text-parsel-text">On this computer</span>
+          <span className="font-normal normal-case tracking-normal">· Ollama</span>
+        </DropdownMenuLabel>
+        {empty ? (
+          <p className="px-3.5 pb-3 pt-1 text-xs text-parsel-muted">{empty}</p>
+        ) : (
+          <DropdownMenuRadioGroup
+            value={model}
+            onValueChange={(next) =>
+              update.mutate({ model: next }, { onError: (err) => onError(formatChatError(err)) })
+            }
+            className="pb-1"
+          >
+            {ollama?.models.map((item) => (
+              <DropdownMenuRadioItem key={item.name} value={item.name} className="mx-1 gap-2.5 text-[13px]">
+                <span className="truncate">{item.name}</span>
+                <span className="ml-auto shrink-0 text-[11px] text-parsel-muted">
+                  {(item.size / BYTES_PER_GB).toFixed(1)} GB
+                </span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        )}
+        <DropdownMenuSeparator className="mx-0 my-0" />
+        <DropdownMenuItem asChild className="px-3.5 py-2 text-xs font-semibold text-parsel-primary">
+          <Link to={AI_SETTINGS_PATH}>Parsel AI settings…</Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function AiOffNotice(): JSX.Element {
+  return (
+    <div className="m-auto flex w-full max-w-xl flex-col gap-4 py-6">
+      <span className="fade-up flex size-8 items-center justify-center bg-parsel-nav-active-bg text-parsel-nav-active-text [animation-duration:420ms]">
+        <ParselMark className="size-5" />
+      </span>
+      <div className="fade-up flex flex-col gap-2.5 border border-parsel-border bg-parsel-soft p-4 [animation-duration:420ms]">
+        <h2 className="text-sm font-semibold text-parsel-text">Parsel AI is off for your account</h2>
+        <p className="text-xs text-parsel-muted">
+          Turn it on to ask questions about your transactions. It runs on this computer with Ollama.
+        </p>
+        <div>
+          <Button asChild size="sm">
+            <Link to={AI_SETTINGS_PATH}>Turn on in Settings</Link>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -252,6 +350,8 @@ export function ChatPage() {
   // The error strip keeps its last text while it folds closed.
   const lastErrorRef = useRef<string | null>(null);
   if (error) lastErrorRef.current = error;
+  const { data: aiSettings } = useQuery(aiSettingsQueryOptions());
+  const aiOff = aiSettings?.enabled === false;
 
   function stopProcessing() {
     abortRef.current?.abort();
@@ -329,6 +429,8 @@ export function ChatPage() {
       }
       setError(formatChatError(err));
       setFailedMessage(message);
+      // AI may have been turned off elsewhere (the API answers 403); refetch so the page shows it.
+      void queryClient.invalidateQueries({ queryKey: aiSettingsQueryKey });
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
@@ -393,15 +495,20 @@ export function ChatPage() {
             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-parsel-primary">Parsel AI</p>
             <span className="text-[11px] text-parsel-muted">your ledger</span>
           </div>
-          <button
-            className="press -my-1.5 -mr-2 flex h-8 shrink-0 items-center gap-1.5 px-2 text-xs font-semibold text-parsel-secondary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-45 dark:text-parsel-muted"
-            type="button"
-            onClick={startNewChat}
-            disabled={processing || leaving || messages.length === 0}
-          >
-            <SquarePen className="size-3.5" aria-hidden />
-            New chat
-          </button>
+          <div className="flex min-w-0 items-center gap-2">
+            {aiSettings?.enabled && aiSettings.model ? (
+              <ModelPicker model={aiSettings.model} onError={setError} />
+            ) : null}
+            <button
+              className="press -my-1.5 -mr-2 flex h-8 shrink-0 items-center gap-1.5 px-2 text-xs font-semibold text-parsel-secondary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary disabled:pointer-events-none disabled:opacity-45 dark:text-parsel-muted"
+              type="button"
+              onClick={startNewChat}
+              disabled={processing || leaving || messages.length === 0}
+            >
+              <SquarePen className="size-3.5" aria-hidden />
+              New chat
+            </button>
+          </div>
         </header>
 
         <MessageScrollerProvider autoScroll>
@@ -410,7 +517,8 @@ export function ChatPage() {
               <MessageScrollerContent
                 className={cn("flex-1 gap-6 transition-opacity duration-150", leaving && "opacity-0")}
               >
-                {messages.length === 0 && !processing && (
+                {messages.length === 0 && !processing && aiOff ? <AiOffNotice /> : null}
+                {messages.length === 0 && !processing && !aiOff && (
                   <div className="m-auto flex w-full max-w-xl flex-col gap-4 py-6">
                     <span className="fade-up flex size-8 items-center justify-center bg-parsel-nav-active-bg text-parsel-nav-active-text [animation-duration:420ms]">
                       <ParselMark className="size-5" />
@@ -474,7 +582,7 @@ export function ChatPage() {
           className="shrink-0 border-t border-parsel-border px-6 py-3 md:px-8"
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
-            if (!processing) void send(draft);
+            if (!processing && !aiOff) void send(draft);
           }}
           onKeyDown={(event: KeyboardEvent<HTMLFormElement>) => {
             if (event.key === "Escape" && processing) {
@@ -543,6 +651,7 @@ export function ChatPage() {
               }}
               placeholder="Ask about your transactions…"
               aria-label="Ask about your transactions"
+              disabled={aiOff}
             />
             {/* One button: Send and Stop swap icons in place with a blur crossfade. */}
             <button
@@ -554,7 +663,7 @@ export function ChatPage() {
               )}
               type={processing ? "button" : "submit"}
               onClick={processing ? stopProcessing : undefined}
-              disabled={!processing && !draft.trim()}
+              disabled={!processing && (aiOff || !draft.trim())}
               aria-label={processing ? "Stop" : "Send message"}
             >
               <span className="swap" data-on={processing} aria-hidden>
@@ -564,7 +673,7 @@ export function ChatPage() {
             </button>
           </div>
           <p className="mt-2 text-center text-[11px] text-parsel-muted">
-            {processing ? "Esc to stop" : "Answers can be wrong."}
+            {processing ? "Esc to stop" : aiOff ? "Parsel AI is off." : "Answers can be wrong."}
           </p>
         </form>
       </section>

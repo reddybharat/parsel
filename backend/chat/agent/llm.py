@@ -1,43 +1,39 @@
-"""LLM initialization for the SQL agent."""
+"""LLM initialization for the SQL agent and the Overview insight: the account's local Ollama model."""
 
 import asyncio
-import os
 import random
+import uuid
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_groq import ChatGroq
+from langchain_ollama import ChatOllama
 
+from chat.ai_settings import get_ai_settings, ollama_host
+from chat.exceptions import AIDisabledError
 from common.logger import get_logger
 
 logger = get_logger(__name__)
 
-DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+# Starting value; set to about 2x the measured prompt size (prompt_eval_count).
+OLLAMA_NUM_CTX = 16384
+# Keeps the model loaded between questions (Ollama's default is 5 minutes).
+OLLAMA_KEEP_ALIVE = "30m"
 
 
-def get_llm() -> ChatGroq:
-    """Return a Groq chat model. Raises if GROQ_API_KEY is missing.
-
-    Reads GROQ_API_KEY (and optional GROQ_MODEL) lazily at call time so that
-    load_dotenv() has already populated the environment.
-    """
-
-    groq_api_key = os.getenv("GROQ_API_KEY")
-    groq_model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
-
-    logger.info("Initializing Groq LLM (model=%s)", groq_model)
-    if not groq_api_key:
-        logger.error("GROQ_API_KEY is not set")
-        raise ValueError(
-            "GROQ_API_KEY is not set. Add it to .env to use the Chat assistant."
-        )
-
-    _llm = ChatGroq(
-        model=groq_model,
-        groq_api_key=groq_api_key,
+async def get_user_llm(user_id: uuid.UUID) -> ChatOllama:
+    """The account's chosen Ollama model. Raises AIDisabledError when Parsel AI is off."""
+    settings = await get_ai_settings(user_id)
+    if not settings.enabled or not settings.model:
+        raise AIDisabledError()
+    logger.info("Using Ollama model %s for user=%s", settings.model, user_id)
+    # reasoning=False keeps thinking text out of replies and the insight sentence.
+    return ChatOllama(
+        model=settings.model,
+        base_url=ollama_host(),
+        num_ctx=OLLAMA_NUM_CTX,
+        keep_alive=OLLAMA_KEEP_ALIVE,
+        reasoning=False,
         temperature=0,
     )
-    logger.info("Groq LLM initialized successfully")
-    return _llm
 
 
 def _is_retryable_llm_error(error: Exception) -> bool:

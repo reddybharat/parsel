@@ -1,4 +1,4 @@
-"""Graph interrupt/resume tests (mocked inner agent, no Groq)."""
+"""Graph interrupt/resume tests (mocked inner agent, no LLM)."""
 
 import asyncio
 import uuid

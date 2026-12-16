@@ -122,3 +122,23 @@ export type ChatReply = {
   reply: string;
   thread_id: string;
 };
+
+export type AiSettings = {
+  enabled: boolean;
+  model: string | null;
+};
+
+export type AiSettingsUpdate = {
+  enabled?: boolean;
+  model?: string;
+};
+
+export type OllamaModel = {
+  name: string;
+  /** Bytes on disk. */
+  size: number;
+};
+
+export type AiModels = {
+  ollama: { running: boolean; models: OllamaModel[] };
+};

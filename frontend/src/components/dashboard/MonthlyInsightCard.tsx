@@ -51,18 +51,21 @@ export function MonthlyInsightCard({ month }: { month: string }) {
         {" · "}Generated{" "}
         {new Date(data.generated_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
       </p>
-      <ul className="mt-auto flex flex-col gap-2 pt-2">
-        {data.questions.slice(0, MAX_QUESTIONS).map((question) => (
-          <li key={question}>
-            <Link
-              to={`/chat?q=${encodeURIComponent(question)}`}
-              className="block border border-parsel-border px-2.5 py-1.5 text-left text-xs text-parsel-text press hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {question}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {/* Parsel AI off: no suggested questions, so no empty chip row. */}
+      {data.questions.length > 0 ? (
+        <ul className="mt-auto flex flex-col gap-2 pt-2">
+          {data.questions.slice(0, MAX_QUESTIONS).map((question) => (
+            <li key={question}>
+              <Link
+                to={`/chat?q=${encodeURIComponent(question)}`}
+                className="block border border-parsel-border px-2.5 py-1.5 text-left text-xs text-parsel-text press hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {question}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

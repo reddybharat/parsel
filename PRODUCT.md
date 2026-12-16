@@ -36,7 +36,7 @@ INR-first personal ledger that stays on the user's machine, with conversational 
 - Multi-user: transactions and chat threads are scoped to the authenticated user
 - Chat assistant is read-only over transaction data (no write tools for money movement)
 - Stack: React (Vite) frontend, FastAPI backend, SQLite (one local file); started with per-OS setup/start scripts
-- Only outbound call: Groq, for chat and the insight sentence, and only when the user adds an API key
+- No outbound calls: Parsel AI (chat and the insight sentence) runs on a local Ollama model, off by default and turned on per account
 - Dev UI typically at `http://127.0.0.1:5173`; API at `http://127.0.0.1:8000`
 
 ## Brand Commitments

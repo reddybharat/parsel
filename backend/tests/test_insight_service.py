@@ -1,11 +1,14 @@
 """Insight of the month: fact selection, number guard, template fallback, cache reuse (DB and LLM mocked)."""
 
+import asyncio
 from datetime import date, datetime, timezone
 import os
 from unittest.mock import AsyncMock, patch
 import uuid
 
 import pytest
+
+from chat.ai_settings import AiSettings
 
 os.environ.setdefault("JWT_SECRET", "test-secret-key-for-pytest-only!!")
 
@@ -21,6 +24,8 @@ from tracker.insight_service import (
 USER_ID = uuid.UUID("77777777-7777-7777-7777-777777777777")
 SEPT = date(2026, 9, 1)
 GENERATED_AT = datetime(2026, 10, 2, 9, 0, tzinfo=timezone.utc)
+MODEL = "qwen3.5:4b"
+AI_ON = AiSettings(enabled=True, model=MODEL)
 
 ROWS = [
     {"category": "Dining", "spend": 12000.0, "prev_spend": 8000.0, "txn_count": 14},
@@ -102,8 +107,9 @@ def test_questions_name_the_absolute_month_never_this_month():
     assert questions[0] == "Why was Dining up in September 2026?"
 
 
-def _patch_db(*, cached, fingerprint=("5:2026-09-30T00:00:00", 4), rows=ROWS):
+def _patch_db(*, cached, fingerprint=("5:2026-09-30T00:00:00", 4), rows=ROWS, ai=AI_ON):
     return (
+        patch("tracker.insight_service.get_ai_settings", new=AsyncMock(return_value=ai)),
         patch("tracker.insight_service._load_fingerprint", new=AsyncMock(return_value=fingerprint)),
         patch("tracker.insight_service._load_cached", new=AsyncMock(return_value=cached)),
         patch("tracker.insight_service._load_spend_rows", new=AsyncMock(return_value=rows)),
@@ -115,14 +121,14 @@ def _patch_db(*, cached, fingerprint=("5:2026-09-30T00:00:00", 4), rows=ROWS):
 @pytest.mark.anyio
 async def test_cached_insight_is_reused_when_fingerprint_matches():
     cached = {
-        "fingerprint": "5:2026-09-30T00:00:00",
+        "fingerprint": f"5:2026-09-30T00:00:00:ollama:{MODEL}",
         "sentence": "Cached sentence.",
         "facts": _facts(),
         "questions": ["Q?"],
         "generated_at": GENERATED_AT,
     }
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=cached)
-    with fingerprint, load_cached, load_rows as rows_mock, load_top, store as store_mock, patch(
+    ai_settings, fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=cached)
+    with ai_settings, fingerprint, load_cached, load_rows as rows_mock, load_top, store as store_mock, patch(
         "tracker.insight_service.ainvoke_with_retry", new=AsyncMock()
     ) as llm_mock:
         result = await get_monthly_insight(USER_ID, "2026-09")
@@ -144,9 +150,9 @@ async def test_changed_fingerprint_regenerates_and_stores_llm_sentence():
         "generated_at": GENERATED_AT,
     }
     reply = AsyncMock(return_value=type("R", (), {"content": "Dining rose 50% to ₹12,000 in September 2026."})())
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=cached)
-    with fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
-        "tracker.insight_service.get_llm"
+    ai_settings, fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=cached)
+    with ai_settings, fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
+        "tracker.insight_service.get_user_llm", new=AsyncMock()
     ), patch("tracker.insight_service.ainvoke_with_retry", new=reply):
         result = await get_monthly_insight(USER_ID, "2026-09")
 
@@ -154,15 +160,15 @@ async def test_changed_fingerprint_regenerates_and_stores_llm_sentence():
     assert result["facts"]["category"] == "Dining"
     assert result["facts"]["top_description"] == "SWIGGY"
     store_mock.assert_awaited_once()
-    assert store_mock.await_args.args[2] == "5:2026-09-30T00:00:00"
+    assert store_mock.await_args.args[2] == f"5:2026-09-30T00:00:00:ollama:{MODEL}"
 
 
 @pytest.mark.anyio
 async def test_ungrounded_llm_sentence_falls_back_to_template_and_is_cached():
     reply = AsyncMock(return_value=type("R", (), {"content": "Dining jumped 99% to ₹12,000."})())
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=None)
-    with fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
-        "tracker.insight_service.get_llm"
+    ai_settings, fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=None)
+    with ai_settings, fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
+        "tracker.insight_service.get_user_llm", new=AsyncMock()
     ), patch("tracker.insight_service.ainvoke_with_retry", new=reply):
         result = await get_monthly_insight(USER_ID, "2026-09")
 
@@ -171,22 +177,54 @@ async def test_ungrounded_llm_sentence_falls_back_to_template_and_is_cached():
 
 
 @pytest.mark.anyio
-async def test_llm_error_falls_back_to_template_and_is_cached():
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=None)
-    with fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
-        "tracker.insight_service.get_llm", side_effect=RuntimeError("GROQ_API_KEY is not set")
+async def test_llm_error_falls_back_to_template_and_is_not_cached():
+    ai_settings, fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=None)
+    with ai_settings, fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
+        "tracker.insight_service.get_user_llm", new=AsyncMock(side_effect=ConnectionError("Ollama down"))
     ):
         result = await get_monthly_insight(USER_ID, "2026-09")
 
     assert result["sentence"] == template_sentence(result["facts"])
+    assert result["questions"]
+    store_mock.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_llm_timeout_falls_back_to_template_and_is_not_cached():
+    class _Hangs:
+        async def ainvoke(self, _prompt):  # noqa: ANN001, ANN202
+            await asyncio.sleep(10)
+
+    ai_settings, fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=None)
+    with ai_settings, fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
+        "tracker.insight_service.get_user_llm", new=AsyncMock(return_value=_Hangs())
+    ), patch("tracker.insight_service.INSIGHT_LLM_TIMEOUT_S", 0.05):
+        result = await get_monthly_insight(USER_ID, "2026-09")
+
+    assert result["sentence"] == template_sentence(result["facts"])
+    store_mock.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_ai_off_uses_template_without_questions_and_is_cached():
+    ai_settings, fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=None, ai=AiSettings())
+    with ai_settings, fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
+        "tracker.insight_service.get_user_llm", new=AsyncMock()
+    ) as llm_mock:
+        result = await get_monthly_insight(USER_ID, "2026-09")
+
+    assert result["sentence"] == template_sentence(result["facts"])
+    assert result["questions"] == []
+    llm_mock.assert_not_awaited()
     store_mock.assert_awaited_once()
+    assert store_mock.await_args.args[2].endswith(":off")
 
 
 @pytest.mark.anyio
 async def test_month_without_transactions_returns_none():
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(
+    ai_settings, fingerprint, load_cached, load_rows, load_top, store = _patch_db(
         cached=None, fingerprint=("2:2026-08-30T00:00:00", 0)
     )
-    with fingerprint, load_cached as cached_mock, load_rows, load_top, store:
+    with ai_settings, fingerprint, load_cached as cached_mock, load_rows, load_top, store:
         assert await get_monthly_insight(USER_ID, "2026-09") is None
     cached_mock.assert_not_awaited()
