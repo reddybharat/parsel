@@ -2,16 +2,19 @@
 
 Parsel is a local app: a FastAPI backend and a React frontend running on the user's own machine, with all data in one SQLite file. There are no outbound calls: Parsel AI, off by default and set per account, uses a model in Ollama on the same machine.
 
-![Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Parsel AI agent; both use one local SQLite file, and Parsel AI calls a local Ollama model.](docs/diagrams/architecture.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
+  <img src="docs/diagrams/architecture.svg" alt="Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Parsel AI agent; both use one local SQLite file, and Parsel AI calls a local Ollama model only when it is on.">
+</picture>
 
-<sub>Source: [docs/diagrams/architecture.html](docs/diagrams/architecture.html) (open it in a browser). After editing it, re-export the SVG with the diagram-design skill's `export_svg.py --system-fonts`.</sub>
+<sub>Source: [docs/diagrams/architecture.html](docs/diagrams/architecture.html) (open it in a browser) shows the light and dark versions. After editing, make the same change in both `<svg>` blocks and copy each into `architecture.svg` and `architecture-dark.svg`.</sub>
 
 - `backend/` for FastAPI APIs, domain logic, and database access.
 - `frontend/` for the React UI.
 
 The API is stateless and directly calls feature services.
 
-Scripts for non-developers live in `run-parsel/<os>/` (`windows`, `macos`, `linux`; see the README's Quick setup):
+Scripts for non-developers live in `run-parsel/<os>/` (`windows`, `macos`, `linux`; see [Get started](README.md#get-started) and [docs/development.md](docs/development.md#what-the-setup-and-start-scripts-do)):
 
 - `setup`: install and update in one. Pulls the `release` branch (`git pull --ff-only`, then restarts itself so the shell never runs a half-replaced file), installs missing Python 3.11+ and Node.js 18+ (winget / Homebrew / apt), installs packages, then runs `run-parsel/configure.py`: writes `backend/.env` only if missing, and calls `init_database()`. Last, an optional `[y/N]` step installs Ollama (winget / Homebrew / ollama.com script) and pulls `qwen3.5:4b`; a failure there never fails setup.
 - `start`: Ollama (port 11434, if installed and not already running) and the backend (uvicorn, port 8000) in the background, waiting until each answers (`open_browser.py --wait`), then the frontend (Vite, port 5173, `--strictPort`) in the foreground, and `run-parsel/open_browser.py` opens the browser once port 5173 answers. Closing the window stops both.
@@ -61,12 +64,12 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
 |---|---|
 | `/` | Landing page |
 | `/login`, `/register` | Sign in, create account |
-| `/setup/banks` → `/setup/import` → `/setup/categories` → `/setup/budgets` | Guided setup; a user with no banks is sent to `/setup/banks` |
+| `/setup/banks` → `/setup/import` → `/setup/categories` → `/setup/budgets` → `/setup/ai` | Guided setup; a user with no banks is sent to `/setup/banks` |
 | `/overview` | Dashboard |
 | `/ledger/search` | Ledger: search and manage transactions |
 | `/ledger/add` | Import Data: add a transaction or import a statement |
 | `/chat` | Parsel AI |
-| `/settings` | Profile, appearance, password, banks, categories and budgets |
+| `/settings` | Profile, appearance, password, Parsel AI, banks, categories and budgets |
 
 ## API boundaries
 
