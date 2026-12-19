@@ -148,7 +148,7 @@ export function MonthlyInsightCard({
                 to={`/chat?q=${encodeURIComponent(card.question)}`}
                 className="block border border-parsel-border px-2.5 py-1.5 text-left text-xs text-parsel-text press hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="font-semibold text-parsel-primary">Ask Parsel AI ›</span> {card.question}
+                <span className="font-semibold text-parsel-primary">Ask Parsel ›</span> {card.question}
               </Link>
             ) : null}
           </CarouselItem>

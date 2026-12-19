@@ -20,7 +20,7 @@ OLLAMA_KEEP_ALIVE = "30m"
 
 
 async def get_user_llm(user_id: uuid.UUID) -> ChatOllama:
-    """The account's chosen Ollama model. Raises AIDisabledError when Parsel AI is off."""
+    """The account's chosen Ollama model. Raises AIDisabledError when Ask Parsel is off."""
     settings = await get_ai_settings(user_id)
     if not settings.enabled or not settings.model:
         raise AIDisabledError()

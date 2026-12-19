@@ -8,8 +8,8 @@ class UnknownThreadError(ValueError):
 
 
 class AIDisabledError(Exception):
-    """Parsel AI is off for this account."""
+    """Ask Parsel is off for this account."""
 
 
 class AISettingsError(ValueError):
-    """A Parsel AI settings change that can't be applied; the message is user-facing."""
+    """An Ask Parsel settings change that can't be applied; the message is user-facing."""

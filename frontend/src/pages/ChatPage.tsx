@@ -304,7 +304,7 @@ function ModelPicker({ model, onError }: { model: string; onError: (message: str
         )}
         <DropdownMenuSeparator className="mx-0 my-0" />
         <DropdownMenuItem asChild className="px-3.5 py-2 text-xs font-semibold text-parsel-primary">
-          <Link to={AI_SETTINGS_PATH}>Parsel AI settings…</Link>
+          <Link to={AI_SETTINGS_PATH}>Ask Parsel settings…</Link>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -318,7 +318,7 @@ function AiOffNotice(): JSX.Element {
         <ParselMark className="size-5" />
       </span>
       <div className="fade-up flex flex-col gap-2.5 border border-parsel-border bg-parsel-soft p-4 [animation-duration:420ms]">
-        <h2 className="text-sm font-semibold text-parsel-text">Parsel AI is off for your account</h2>
+        <h2 className="text-sm font-semibold text-parsel-text">Ask Parsel is off for your account</h2>
         <p className="text-xs text-parsel-muted">
           Turn it on to ask questions about your transactions. It runs on this computer with Ollama.
         </p>
@@ -492,7 +492,7 @@ export function ChatPage() {
       <section className="flex h-full min-h-0 w-full max-w-content flex-col rounded-none border-x border-parsel-border bg-parsel-surface shadow-none">
         <header className="flex shrink-0 items-center justify-between gap-4 border-b border-parsel-border px-6 py-2 md:px-8">
           <div className="flex min-w-0 items-baseline gap-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-parsel-primary">Parsel AI</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-parsel-primary">Ask Parsel</p>
             <span className="text-[11px] text-parsel-muted">your ledger</span>
           </div>
           <div className="flex min-w-0 items-center gap-2">
@@ -673,7 +673,7 @@ export function ChatPage() {
             </button>
           </div>
           <p className="mt-2 text-center text-[11px] text-parsel-muted">
-            {processing ? "Esc to stop" : aiOff ? "Parsel AI is off." : "Answers can be wrong."}
+            {processing ? "Esc to stop" : aiOff ? "Ask Parsel is off." : "Answers can be wrong."}
           </p>
         </form>
       </section>

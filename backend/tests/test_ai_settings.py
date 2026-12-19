@@ -1,4 +1,4 @@
-"""Parsel AI per-account settings on the real throwaway DB: defaults, the off gate, Ollama down,
+"""Ask Parsel per-account settings on the real throwaway DB: defaults, the off gate, Ollama down,
 preference isolation, building the model and error replies. Live Ollama checks skip when it isn't running."""
 
 import uuid

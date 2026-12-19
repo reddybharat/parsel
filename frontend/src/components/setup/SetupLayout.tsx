@@ -18,7 +18,7 @@ export const SETUP_STEPS = [
   { label: "Import", path: "/setup/import" },
   { label: "Categories", path: "/setup/categories" },
   { label: "Budgets", path: "/setup/budgets" },
-  { label: "Parsel AI", path: "/setup/ai" },
+  { label: "Ask Parsel", path: "/setup/ai" },
 ] as const;
 
 /**

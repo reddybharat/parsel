@@ -549,7 +549,7 @@ export function SettingsPage() {
 
           <CollapsibleSection
             id="ai"
-            title="Parsel AI"
+            title="Ask Parsel"
             summary={aiSettings?.enabled ? `On · ${aiSettings.model} · on this computer` : "Off"}
             open={openSections.has("ai")}
             onToggle={() => toggleSection("ai")}

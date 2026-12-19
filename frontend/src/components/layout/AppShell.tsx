@@ -69,7 +69,7 @@ const NAV_ITEMS: ShellNavItem[] = [
   { to: "/ledger/add", label: "Import Data", icon: <ImportIcon /> },
   {
     to: "/chat",
-    label: "Parsel AI",
+    label: "Ask Parsel",
     icon: <ParselMark fit="fitted" strokeWidth={1.25} className="h-[13px] w-[15px]" />,
   },
 ];

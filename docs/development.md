@@ -6,7 +6,7 @@ The manual setup, for working on Parsel itself. To just use Parsel, follow [Get 
 
 - **Python** 3.11+ (3.12 recommended), whose built-in SQLite is 3.35+ (every python.org build is)
 - **Node.js** 18+ and npm
-- **[Ollama](https://ollama.com)** with a chat model that supports tools (`ollama pull qwen3.5:4b`), only for Parsel AI (Chat)
+- **[Ollama](https://ollama.com)** with a chat model that supports tools (`ollama pull qwen3.5:4b`), only for Ask Parsel (Chat)
 
 ## Install
 
@@ -59,7 +59,7 @@ npm run dev
 | Variable | Required | Purpose |
 |---|---|---|
 | `JWT_SECRET` | Yes | Signs access tokens. Use a long random string |
-| `OLLAMA_HOST` | No | Ollama server for Parsel AI (default `http://localhost:11434`) |
+| `OLLAMA_HOST` | No | Ollama server for Ask Parsel (default `http://localhost:11434`) |
 | `DATABASE_PATH` | No | Absolute path of the SQLite file (default `<repo>/data/parsel.db`) |
 | `JWT_EXPIRE_MINUTES` | No | Access token lifetime (default `10`; active sessions refresh themselves) |
 | `ENV` | No | `production` turns off `/docs`, `/redoc` and `/openapi.json` |

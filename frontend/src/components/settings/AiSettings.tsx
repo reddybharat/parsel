@@ -25,7 +25,7 @@ function StatusDot({ on }: { on: boolean }): JSX.Element {
   );
 }
 
-/** Parsel AI on/off and local Ollama status; shared by onboarding and Settings. The model is picked in Chat. */
+/** Ask Parsel on/off and local Ollama status; shared by onboarding and Settings. The model is picked in Chat. */
 export function AiSettings(): JSX.Element {
   const descriptionId = useId();
   const settings = useQuery(aiSettingsQueryOptions());
@@ -92,7 +92,7 @@ export function AiSettings(): JSX.Element {
           checked={enabled}
           disabled={settings.isPending || update.isPending}
           onCheckedChange={(checked) => update.mutate({ enabled: checked })}
-          aria-label="Parsel AI"
+          aria-label="Ask Parsel"
           aria-describedby={descriptionId}
         />
       </div>

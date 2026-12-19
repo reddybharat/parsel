@@ -1,4 +1,4 @@
-"""Per-account Parsel AI settings (users.preferences["ai"]) and the local Ollama model list."""
+"""Per-account Ask Parsel settings (users.preferences["ai"]) and the local Ollama model list."""
 
 from __future__ import annotations
 

@@ -1,10 +1,10 @@
 ## Architecture Overview
 
-Parsel is a local app: a FastAPI backend and a React frontend running on the user's own machine, with all data in one SQLite file. There are no outbound calls: Parsel AI, off by default and set per account, uses a model in Ollama on the same machine.
+Parsel is a local app: a FastAPI backend and a React frontend running on the user's own machine, with all data in one SQLite file. There are no outbound calls: Ask Parsel, off by default and set per account, uses a model in Ollama on the same machine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-  <img src="docs/diagrams/architecture.svg" alt="Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Parsel AI agent; both use one local SQLite file, and Parsel AI calls a local Ollama model only when it is on.">
+  <img src="docs/diagrams/architecture.svg" alt="Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Ask Parsel agent; both use one local SQLite file, and Ask Parsel calls a local Ollama model only when it is on.">
 </picture>
 
 <sub>Source: [docs/diagrams/architecture.html](docs/diagrams/architecture.html) (open it in a browser) shows the light and dark versions. After editing, make the same change in both `<svg>` blocks and copy each into `architecture.svg` and `architecture-dark.svg`.</sub>
@@ -29,7 +29,7 @@ Scripts for non-developers live in `run-parsel/<os>/` (`windows`, `macos`, `linu
 - `backend/tracker/insight_service.py`: dashboard insights from fixed rules over SQL (category change, budget over, against the 3-month average, top merchant, rising trend, data incomplete). No AI, nothing saved. The `monthly_insights` table is no longer used.
 - `backend/tracker/bank_import/`: one statement reader for every bank, used by the import preview. `columns.py` holds the header synonyms (fuzzy-matched), opening-balance labels, end-of-table markers and default categories; `sbi.py` (despite its name, generic) decrypts password-protected `.xlsx`, reads Excel cells and CSV rows and maps them through the header row; `statement.py` reads PDFs from pypdf layout text and reconciles every format's rows, oldest- or newest-first, against the running balance (`reconciled_row_count` of `checkable_row_count`); `pdf_common.py` has PDF text extraction, dates and money parsing.
 - `backend/tracker/category_service.py`: system + custom categories, monthly budgets and dashboard picks (all in `users.preferences`); also owns statement category suggestions (`suggest_categories`): exact merchant-key match against the user's own ledger; no match or a failed lookup leaves the category blank.
-- `backend/chat/`: chat agent graph and chat API routes (thread + SQL scoped to user); schema/prompt include `bank`. `chat/ai_settings.py` owns the per-account Parsel AI setting and the Ollama model list; `chat/agent/llm.py` builds the account's `ChatOllama` (`get_user_llm`).
+- `backend/chat/`: chat agent graph and chat API routes (thread + SQL scoped to user); schema/prompt include `bank`. `chat/ai_settings.py` owns the per-account Ask Parsel setting and the Ollama model list; `chat/agent/llm.py` builds the account's `ChatOllama` (`get_user_llm`).
 - `backend/tests/`: backend tests.
 
 ## Database access
@@ -50,12 +50,12 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
 - `frontend/src/pages/LandingPage.tsx`: public landing page.
 - `frontend/src/pages/AuthPage.tsx`: login and register (live password checklist from `lib/password.ts`).
 - `frontend/src/pages/BankSetupPage.tsx`, `SetupImportPage.tsx`, `SetupCategoriesPage.tsx`, `SetupBudgetsPage.tsx`, `SetupAiPage.tsx`: guided setup inside `components/setup/SetupLayout.tsx`. Budget suggestions from take-home income are computed in the browser and never sent. Finishing lands on `/overview?welcome=1`.
-- `frontend/src/pages/SettingsPage.tsx`: profile, appearance, password, Parsel AI (`components/settings/AiSettings.tsx`, shared with onboarding), banks (`components/settings/BanksManager.tsx`), categories and budgets (`components/settings/CategoryLimits.tsx`).
+- `frontend/src/pages/SettingsPage.tsx`: profile, appearance, password, Ask Parsel (`components/settings/AiSettings.tsx`, shared with onboarding), banks (`components/settings/BanksManager.tsx`), categories and budgets (`components/settings/CategoryLimits.tsx`).
 - `frontend/src/pages/OverviewPage.tsx`: dashboard view with month and multi-bank filters.
 - `frontend/src/pages/SearchPage.tsx`: searchable transaction ledger with bank column/filter, edit/delete/export.
 - `frontend/src/components/data-table/`: reusable TanStack Table pieces (shell, sortable header, pagination, column visibility, filter select) driven in manual mode against server-side paging.
 - `frontend/src/pages/AddPage.tsx`: Import Data page: transaction create/import (CSV or bank statement) with review table; banks are the user's active profile banks from `/config/tracker`.
-- `frontend/src/pages/ChatPage.tsx`: Parsel AI chat UI with invoke/resume/exit flow, the header model picker (installed Ollama models) and the AI-off notice.
+- `frontend/src/pages/ChatPage.tsx`: Ask Parsel chat UI with invoke/resume/exit flow, the header model picker (installed Ollama models) and the AI-off notice.
 - `frontend/src/api/`: fetch wrappers for API calls (Bearer token attached in `client.ts`).
 
 ### UI routes
@@ -68,8 +68,8 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
 | `/overview` | Dashboard |
 | `/ledger/search` | Ledger: search and manage transactions |
 | `/ledger/add` | Import Data: add a transaction or import a statement |
-| `/chat` | Parsel AI |
-| `/settings` | Profile, appearance, password, Parsel AI, banks, categories and budgets |
+| `/chat` | Ask Parsel |
+| `/settings` | Profile, appearance, password, Ask Parsel, banks, categories and budgets |
 
 ## API boundaries
 
@@ -84,11 +84,11 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
   - `/transactions` — create, `PATCH`/`DELETE /transactions/{id}`, `GET /transactions/search`, `GET /transactions/export` (CSV)
   - `POST /transactions/import/preview` — reads an Excel, CSV or PDF statement (optional file password) into rows for review, with suggested categories and the balance match counts; saves nothing. `POST /transactions/import/reviewed` saves the rows the user kept
   - `/dashboard/overview` — optional `banks=` filter; returns `active_banks`, per-category `prev_spend`/`txn_count` and per-bank `freshness`
-  - `/dashboard/insight?month=YYYY-MM&banks=…` — up to 5 rule-based insight cards for the month and bank filter, or null when the month has no transactions. Each card has a kind, a sentence, a basis line and the ledger filters that bring back the rows it counted. Comparisons use the same days of the previous month and stop at the earliest date every active bank has data for. With Parsel AI on, each card also carries one suggested Chat question. Worked out on every request; separate from the overview
+  - `/dashboard/insight?month=YYYY-MM&banks=…` — up to 5 rule-based insight cards for the month and bank filter, or null when the month has no transactions. Each card has a kind, a sentence, a basis line and the ledger filters that bring back the rows it counted. Comparisons use the same days of the previous month and stop at the earliest date every active bank has data for. With Ask Parsel on, each card also carries one suggested Chat question. Worked out on every request; separate from the overview
   - `PUT /categories/{name}/limit` — one monthly category limit, stored in `users.preferences.category_limits` (no table)
 - Every route except register and login needs `Authorization: Bearer <token>`, and each user only sees and changes their own data.
 - Chat (Bearer JWT required; threads and SQL scoped to current user)
-  - `/chat/invoke`, `/chat/resume` — 403 while the account has Parsel AI off
+  - `/chat/invoke`, `/chat/resume` — 403 while the account has Ask Parsel off
   - `/chat/exit`
   - `GET`/`PUT /chat/settings` — `{enabled, model}` in `users.preferences.ai`, off by default. Turning on picks `qwen3.5:4b` if installed, else the first installed model; a model must be installed in Ollama
   - `GET /chat/models` — `{ollama: {running, models: [{name, size}]}}`, chat models only

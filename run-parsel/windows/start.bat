@@ -33,7 +33,7 @@ exit /b 0
 :start_ollama
 where ollama >nul 2>&1
 if errorlevel 1 (
-  echo Ollama ... not installed. Parsel AI stays off until you run setup and answer Y.
+  echo Ollama ... not installed. Ask Parsel stays off until you run setup and answer Y.
   exit /b 0
 )
 venv\Scripts\python.exe run-parsel\open_browser.py --wait ollama 1
@@ -44,7 +44,7 @@ if not errorlevel 1 (
 start "" /b cmd /c "ollama serve >nul 2>&1"
 venv\Scripts\python.exe run-parsel\open_browser.py --wait ollama 15
 if errorlevel 1 (
-  echo Ollama ... didn't start; Parsel AI won't work this time
+  echo Ollama ... didn't start; Ask Parsel won't work this time
 ) else (
   echo Ollama ... started
 )

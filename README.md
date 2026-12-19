@@ -25,18 +25,18 @@ Import the statement your bank already emails you, check every row before it's s
 
 | Works with any bank | Your data stays home | Answers from your own ledger |
 |---|---|---|
-| Excel, CSV and PDF statements are read from their column headers and layout, not from a per-bank template. Every row is checked against the statement's running balance before you save. | One file, `data/parsel.db`, on your machine. Parsel AI is optional, off until you turn it on, and runs on your computer with Ollama. | Ask "how much did I spend on dining in Kotak last month?" and Parsel AI queries your transactions in a read-only sandbox that can only see your rows. |
+| Excel, CSV and PDF statements are read from their column headers and layout, not from a per-bank template. Every row is checked against the statement's running balance before you save. | One file, `data/parsel.db`, on your machine. Ask Parsel is optional, off until you turn it on, and runs on your computer with Ollama. | Ask "how much did I spend on dining in Kotak last month?" and Ask Parsel queries your transactions in a read-only sandbox that can only see your rows. |
 
 ## Features
 
 | | |
 |---|---|
-| **Guided setup** | Five short steps for a new account: banks and opening balances, a first statement, categories, budgets, and Parsel AI if you want it. Budgets can be suggested from your take-home income, worked out in the browser and never saved. |
+| **Guided setup** | Five short steps for a new account: banks and opening balances, a first statement, categories, budgets, and Ask Parsel if you want it. Budgets can be suggested from your take-home income, worked out in the browser and never saved. |
 | **Dashboard** | Bank balance, inflow, spending, investments, money left over and projected spend for the month. Daily or monthly spend charts, budget cards for up to 8 categories, how fresh each bank's data is, and a carousel of insights for the month. |
 | **Statement import** | Excel (`.xlsx`, password-protected too), CSV and PDF from any bank. Rows land in a review table with categories pre-filled from your own history. Nothing is saved until you import. |
 | **Ledger** | Search, filter, sort, add, edit and delete transactions. Export what you filtered to CSV. |
 | **Banks and categories** | SBI, Kotak, HDFC, Slice, ICICI, Axis, IDFC FIRST, or any bank name you type. System categories plus up to 10 of your own, each with an optional monthly budget. |
-| **Parsel AI** | Plain-English questions about your spending, answered with tables from your own data. Pick any chat model you've installed in Ollama from the Chat header. |
+| **Ask Parsel** | Plain-English questions about your spending, answered with tables from your own data. Pick any chat model you've installed in Ollama from the Chat header. |
 | **Everywhere else** | Light and dark theme saved to your account, and layouts that work on a phone. |
 
 Amounts are Indian Rupees (₹) throughout. A bank is a label on each transaction, not a linked account: Parsel never connects to your bank.
@@ -45,11 +45,11 @@ Amounts are Indian Rupees (₹) throughout. A bank is a label on each transactio
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png"><img src="docs/screenshots/chat.png" alt="Parsel AI on the local qwen3.5:4b model answering “How much did I spend on Dining and Grocery each month from August to November 2026?” with a month-by-month table"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png"><img src="docs/screenshots/chat.png" alt="Ask Parsel on the local qwen3.5:4b model answering “How much did I spend on Dining and Grocery each month from August to November 2026?” with a month-by-month table"></picture></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/import-review-dark.png"><img src="docs/screenshots/import-review.png" alt="Import review table: seven rows from an HDFC CSV with editable date, category, description, debit, credit and method, all ready to import"></picture></td>
   </tr>
   <tr>
-    <td><strong>Parsel AI</strong> answers from your own ledger</td>
+    <td><strong>Ask Parsel</strong> answers from your own ledger</td>
     <td><strong>Import review</strong>: nothing is saved until you import</td>
   </tr>
   <tr>
@@ -84,7 +84,7 @@ Or on GitHub, switch to the `release` branch, download the zip, and unzip it som
 | **Mac** | Double-click `run-parsel/macos/setup.command`. If macOS says it can't be opened, right-click it, choose **Open**, then **Open** again | Double-click `run-parsel/macos/start.command` |
 | **Linux** (Ubuntu 24.04+, Debian 12+) | `bash run-parsel/linux/setup.sh` | `bash run-parsel/linux/start.sh` |
 
-Setup prints each step (`[1/6] Python 3.11+ ... found 3.12.4`) and, if one fails, tells you what to do. It installs Python and Node.js if they're missing: winget on Windows, Homebrew on a Mac, apt on Linux. Its last step asks whether to set up Parsel AI: answer `y` to install [Ollama](https://ollama.com) and download the `qwen3.5:4b` model (about 4 GB). Everything else works without it, and you can run setup again to add it later.
+Setup prints each step (`[1/6] Python 3.11+ ... found 3.12.4`) and, if one fails, tells you what to do. It installs Python and Node.js if they're missing: winget on Windows, Homebrew on a Mac, apt on Linux. Its last step asks whether to set up Ask Parsel: answer `y` to install [Ollama](https://ollama.com) and download the `qwen3.5:4b` model (about 4 GB). Everything else works without it, and you can run setup again to add it later.
 
 **3. Open [http://localhost:5173](http://localhost:5173).** Start opens it for you once Parsel is ready. Create an account (it exists only on your computer) and the guided setup takes over. Keep the window open while you use Parsel; close it, or press Ctrl+C, to stop.
 
@@ -94,14 +94,14 @@ Run setup again. It downloads the latest `release` code, updates packages, and b
 
 **If you used the zip:** download and unzip the new zip, copy the `data` folder and `backend/.env` from your old Parsel folder into the new one, run setup in the new folder, and only then delete the old folder.
 
-**Coming from a version that used Groq?** Run setup again: Parsel AI now runs on Ollama, starts off for every account, and ignores a `GROQ_API_KEY` left in `backend/.env`.
+**Coming from a version that used Groq?** Run setup again: Ask Parsel now runs on Ollama, starts off for every account, and ignores a `GROQ_API_KEY` left in `backend/.env`.
 
 > [!WARNING]
 > Your transactions live in the `data/` folder. Deleting it without copying it first deletes your data.
 
 ## Privacy
 
-Your data stays in `data/parsel.db` on your machine, and nothing is sent out. Parsel AI is off by default and set per account. When an account turns it on, Chat runs on a model in Ollama on this computer. Dashboard insights never use AI.
+Your data stays in `data/parsel.db` on your machine, and nothing is sent out. Ask Parsel is off by default and set per account. When an account turns it on, Chat runs on a model in Ollama on this computer. Dashboard insights never use AI.
 
 The database file is not encrypted, so treat it like any other private document.
 
@@ -114,7 +114,7 @@ No. You import the statement files your bank already gives you. A bank in Parsel
 </details>
 
 <details>
-<summary><strong>Do I need Parsel AI?</strong></summary>
+<summary><strong>Do I need Ask Parsel?</strong></summary>
 
 No. Everything except Chat works without it, including the dashboard insights. Each account turns it on in Settings.
 </details>
@@ -122,7 +122,7 @@ No. Everything except Chat works without it, including the dashboard insights. E
 <details>
 <summary><strong>Which model should I use?</strong></summary>
 
-Setup offers `qwen3.5:4b` (about 4 GB). Any Ollama chat model that supports tool calling works: install it with `ollama pull <model>` and pick it in the Chat header. Very small models often can't write the queries Parsel AI needs.
+Setup offers `qwen3.5:4b` (about 4 GB). Any Ollama chat model that supports tool calling works: install it with `ollama pull <model>` and pick it in the Chat header. Very small models often can't write the queries Ask Parsel needs.
 </details>
 
 <details>
@@ -162,5 +162,5 @@ Copy `data/parsel.db`. Setup also keeps a backup before every database upgrade. 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-  <img src="docs/diagrams/architecture.svg" alt="Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Parsel AI agent; both use one local SQLite file, and Parsel AI calls a local Ollama model only when it is on.">
+  <img src="docs/diagrams/architecture.svg" alt="Parsel architecture: the browser loads the React app, which calls the FastAPI tracker and the Ask Parsel agent; both use one local SQLite file, and Ask Parsel calls a local Ollama model only when it is on.">
 </picture>

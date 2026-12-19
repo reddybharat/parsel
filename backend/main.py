@@ -41,7 +41,7 @@ _is_production = os.getenv("ENV", "").strip().lower() == "production"
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     init_database()
     if os.getenv("GROQ_API_KEY"):
-        logger.warning("GROQ_API_KEY is set but ignored; Parsel AI runs on Ollama now.")
+        logger.warning("GROQ_API_KEY is set but ignored; Ask Parsel runs on Ollama now.")
     yield
 
 

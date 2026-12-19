@@ -322,7 +322,7 @@ export function OverviewPage() {
               Import last month <span aria-hidden="true">→</span>
             </Link>
             <Link to={CHAT_PATH} className={STRIP_LINK}>
-              Ask Parsel AI <span aria-hidden="true">→</span>
+              Ask Parsel <span aria-hidden="true">→</span>
             </Link>
             <button
               type="button"

@@ -26,7 +26,7 @@ trap 'kill $OLLAMA_PID $BACKEND_PID $BROWSER_PID 2>/dev/null' EXIT
 trap 'exit 130' INT TERM HUP
 
 if ! command -v ollama >/dev/null 2>&1; then
-  echo "Ollama ... not installed. Parsel AI stays off until you run setup and answer Y."
+  echo "Ollama ... not installed. Ask Parsel stays off until you run setup and answer Y."
 elif venv/bin/python run-parsel/open_browser.py --wait ollama 1; then
   echo "Ollama ... already running"
 else
@@ -35,7 +35,7 @@ else
   if venv/bin/python run-parsel/open_browser.py --wait ollama 15; then
     echo "Ollama ... started"
   else
-    echo "Ollama ... didn't start; Parsel AI won't work this time"
+    echo "Ollama ... didn't start; Ask Parsel won't work this time"
   fi
 fi
 

@@ -582,7 +582,7 @@ const PROOF_BANDS: Array<{ id: string; title: string; body: string; aside: React
   {
     id: "band-chat",
     title: "Ask your ledger instead of digging",
-    body: "Plain-language questions, answered from your own transactions. Parsel AI only reads; it never moves money.",
+    body: "Plain-language questions, answered from your own transactions. Ask Parsel only reads; it never moves money.",
     aside: <p className="mt-[22px] text-[10.5px] uppercase tracking-[0.08em] text-parsel-muted">Sample conversation</p>,
     visual: <ChatPreview />,
   },

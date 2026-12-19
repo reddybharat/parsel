@@ -15,8 +15,8 @@ export function SetupAiPage(): JSX.Element {
 
   return (
     <SetupLayout
-      title="Turn on Parsel AI?"
-      description="Optional. Everything else in Parsel works without it. Parsel AI runs on this computer with Ollama, so your data stays here."
+      title="Turn on Ask Parsel?"
+      description="Optional. Everything else in Parsel works without it. Ask Parsel runs on this computer with Ollama, so your data stays here."
       columnClassName="max-w-4xl"
       hint="You can change this any time in Settings."
       actions={
