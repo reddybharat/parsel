@@ -3,7 +3,7 @@ Pydantic models for the tracker. All monetary values in INR (₹).
 """
 
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 from pydantic.config import ConfigDict
@@ -302,21 +302,30 @@ class DashboardCategorySpendResponse(BaseModel):
     items: list[DashboardCategorySpendItem]
 
 
-class MonthlyInsightFacts(BaseModel):
-    category: str
-    txn_count: int
-    month_start: date
-    month_end: date
-    spend: float
-    prev_spend: float
-    delta_pct: Optional[float] = None
+class InsightLink(BaseModel):
+    """Ledger filters that bring back the rows a card counted."""
+
+    start: Optional[date] = None
+    end: Optional[date] = None
+    category: Optional[str] = None
+    bank: Optional[str] = None
+    q: Optional[str] = None
+    direction: Optional[Literal["debit", "credit"]] = None
+
+
+class InsightCard(BaseModel):
+    kind: str
+    sentence: str
+    basis: str
+    txn_count: int = 0
+    link: Optional[InsightLink] = None
+    action: Literal["ledger", "import"] = "ledger"
+    question: Optional[str] = None
+    warn: bool = False
 
 
 class MonthlyInsightResponse(BaseModel):
-    sentence: str
-    facts: MonthlyInsightFacts
-    questions: list[str]
-    generated_at: datetime
+    insights: list[InsightCard]
 
 
 class BankFreshness(BaseModel):

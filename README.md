@@ -32,7 +32,7 @@ Import the statement your bank already emails you, check every row before it's s
 | | |
 |---|---|
 | **Guided setup** | Five short steps for a new account: banks and opening balances, a first statement, categories, budgets, and Parsel AI if you want it. Budgets can be suggested from your take-home income, worked out in the browser and never saved. |
-| **Dashboard** | Bank balance, inflow, spending, investments, money left over and projected spend for the month. Daily or monthly spend charts, budget cards for up to 8 categories, how fresh each bank's data is, and a one-line insight of the month. |
+| **Dashboard** | Bank balance, inflow, spending, investments, money left over and projected spend for the month. Daily or monthly spend charts, budget cards for up to 8 categories, how fresh each bank's data is, and a carousel of insights for the month. |
 | **Statement import** | Excel (`.xlsx`, password-protected too), CSV and PDF from any bank. Rows land in a review table with categories pre-filled from your own history. Nothing is saved until you import. |
 | **Ledger** | Search, filter, sort, add, edit and delete transactions. Export what you filtered to CSV. |
 | **Banks and categories** | SBI, Kotak, HDFC, Slice, ICICI, Axis, IDFC FIRST, or any bank name you type. System categories plus up to 10 of your own, each with an optional monthly budget. |
@@ -101,7 +101,7 @@ Run setup again. It downloads the latest `release` code, updates packages, and b
 
 ## Privacy
 
-Your data stays in `data/parsel.db` on your machine, and nothing is sent out. Parsel AI is off by default and set per account. When an account turns it on, Chat and the dashboard insight run on a model in Ollama on this computer. With it off, the insight is a template sentence.
+Your data stays in `data/parsel.db` on your machine, and nothing is sent out. Parsel AI is off by default and set per account. When an account turns it on, Chat runs on a model in Ollama on this computer. Dashboard insights never use AI.
 
 The database file is not encrypted, so treat it like any other private document.
 
@@ -116,7 +116,7 @@ No. You import the statement files your bank already gives you. A bank in Parsel
 <details>
 <summary><strong>Do I need Parsel AI?</strong></summary>
 
-No. Everything except Chat works without it, and the dashboard insight falls back to a template sentence. Each account turns it on in Settings.
+No. Everything except Chat works without it, including the dashboard insights. Each account turns it on in Settings.
 </details>
 
 <details>
@@ -157,7 +157,7 @@ Copy `data/parsel.db`. Setup also keeps a backup before every database upgrade. 
 
 - **Sandboxed text-to-SQL.** The chat agent reads through a separate read-only connection that can only see the signed-in user's transactions; [`test_chat_agent_role.py`](backend/tests/test_chat_agent_role.py) tries to break out.
 - **One statement engine for every bank.** No per-bank parsers: header synonyms for Excel and CSV, line layout for PDF, and the running balance as the check for all three.
-- **Grounded insight.** The insight of the month is computed in SQL and the model only phrases it. A sentence with a number that isn't in the facts is thrown away.
+- **Insights from fixed rules.** Each dashboard insight is a fixed rule over SQL facts, and shows only when it clears a minimum. A month still in progress is compared with the same days of the previous month, a bank with missing statements holds comparisons back, and every card links to exactly the ledger rows it counted.
 - **Self-upgrading database.** Pending migrations run in order on startup, after the file is backed up.
 
 <picture>

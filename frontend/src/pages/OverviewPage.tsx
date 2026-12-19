@@ -22,6 +22,7 @@ import { ledgerHref, monthRange } from "@/components/transactions/LedgerDateRang
 import {
   currentMonthValue,
   dashboardOverviewQueryOptions,
+  formatMonthValueLabel,
   TREND_MONTHS,
 } from "@/lib/dashboardQuery";
 import { formatInrAmount, formatInrSigned } from "@/lib/format";
@@ -446,8 +447,11 @@ export function OverviewPage() {
 
       <div className="ov-side grid min-h-0 gap-1.5">
         <article className={TILE}>
-          <p className={SECTION_LABEL}>Insight of the month</p>
-          <MonthlyInsightCard month={month} />
+          <div className="flex items-center justify-between gap-2">
+            <p className={SECTION_LABEL}>Insights</p>
+            <span className="text-[11px] text-parsel-muted">{formatMonthValueLabel(month)}</span>
+          </div>
+          <MonthlyInsightCard month={month} banks={selectedBanks} bank={linkBank} />
         </article>
 
         <article className={`${TILE} min-h-[12rem]`}>

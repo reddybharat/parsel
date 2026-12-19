@@ -579,7 +579,8 @@ body,
   .ov-recent {
     flex: 0 1 auto;
     min-height: 0;
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .ov-cell {

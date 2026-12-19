@@ -6,7 +6,7 @@ The manual setup, for working on Parsel itself. To just use Parsel, follow [Get 
 
 - **Python** 3.11+ (3.12 recommended), whose built-in SQLite is 3.35+ (every python.org build is)
 - **Node.js** 18+ and npm
-- **[Ollama](https://ollama.com)** with a chat model that supports tools (`ollama pull qwen3.5:4b`), only for Parsel AI and the dashboard insight
+- **[Ollama](https://ollama.com)** with a chat model that supports tools (`ollama pull qwen3.5:4b`), only for Parsel AI (Chat)
 
 ## Install
 

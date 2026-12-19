@@ -1,4 +1,4 @@
-"""SQLite layer: migrations, pre-migration backups, timestamps, upserts, LIKE escaping."""
+"""SQLite layer: migrations, pre-migration backups, timestamps, LIKE escaping."""
 
 import shutil
 import sqlite3
@@ -7,12 +7,11 @@ from datetime import date, timezone
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 
 from auth.models import User
 from auth.service import register_user
 from common.database import MIGRATIONS_DIR, get_connection, get_readonly_connection, init_database
-from tracker.insight_service import _load_cached, _store
 from tracker.models import Transaction, UserBank
 from tracker.services import _get_bank_freshness, transaction_text_search
 
@@ -145,33 +144,6 @@ async def test_timestamps_come_back_tz_aware_utc():
         assert str(fresh["last_transaction_date"]) == "2026-01-02"
     finally:
         await _drop_user(user.id)
-
-
-@pytest.mark.anyio
-async def test_insight_upsert_round_trip():
-    user_id = await _new_user()
-    month = date(2026, 7, 1)
-    try:
-        first = await _store(user_id, month, "1:a", "First.", {"category": "Food"}, ["q1"])
-        assert first.tzinfo is timezone.utc
-        await _store(user_id, month, "2:b", "Second.", {"category": "Dining"}, ["q2"])
-
-        cached = await _load_cached(user_id, month)
-        assert cached is not None
-        assert cached["fingerprint"] == "2:b"
-        assert cached["sentence"] == "Second."
-        assert cached["generated_at"].tzinfo is timezone.utc
-        async with get_readonly_connection() as session:
-            count = (
-                await session.execute(
-                    text("SELECT COUNT(*) FROM monthly_insights WHERE user_id = :u"), {"u": user_id}
-                )
-            ).scalar_one()
-        assert count == 1
-    finally:
-        async with get_connection() as session:
-            await session.execute(text("DELETE FROM monthly_insights WHERE user_id = :u"), {"u": user_id})
-        await _drop_user(user_id)
 
 
 @pytest.mark.anyio

@@ -47,7 +47,6 @@ from tracker.schemas import (
     ImportPreviewRow,
     ReviewedImportRequest,
     ReviewedImportResponse,
-    ReviewedImportRow,
     TransactionCreate,
 )
 
@@ -1298,7 +1297,6 @@ async def _get_dashboard_recent(
           description
         FROM transactions
         WHERE user_id = :user_id
-          AND transaction_date >= :month_now_start
           AND transaction_date < :month_next_start
           AND (NOT :filter_banks OR bank IN (SELECT value FROM json_each(:banks_json)))
         ORDER BY transaction_date DESC, created_at DESC
@@ -1310,7 +1308,6 @@ async def _get_dashboard_recent(
             {
                 "recent_limit": recent_limit,
                 "user_id": user_id,
-                "month_now_start": bounds["month_now_start"],
                 "month_next_start": bounds["month_next_start"],
                 "filter_banks": banks is not None,
                 "banks_json": json.dumps(banks or []),

@@ -478,3 +478,33 @@ async def test_inflow_skips_own_account_transfers():
     assert result["highlights"]["total_inflow"] == 50300.0
     assert result["highlights"]["current_month_investments"] == 8000.0
     assert result["summary"]["current_month_spend"] == 1200.0
+
+
+async def test_recent_activity_shows_latest_rows_up_to_the_focus_month_end():
+    from tracker.services import _get_dashboard_recent
+
+    user_id = uuid.uuid4()
+    user = User(id=user_id, username=f"recent-{user_id}", email=f"{user_id}@example.com", password_hash="x")
+
+    def debit(day: date) -> Transaction:
+        return Transaction(
+            id=uuid.uuid4(), user_id=user_id, amount=100, is_debit=True, category="Dining",
+            bank="SBI", transaction_date=day,
+        )
+
+    async with get_connection() as session:
+        session.add(user)
+        await session.flush()
+        session.add_all([debit(date(2026, 10, 20)), debit(date(2026, 11, 28)), debit(date(2026, 11, 30))])
+
+    try:
+        december = await _get_dashboard_recent(5, _dashboard_bounds(1, date(2026, 12, 1)), user_id=user_id)
+        october = await _get_dashboard_recent(5, _dashboard_bounds(1, date(2026, 10, 1)), user_id=user_id)
+    finally:
+        async with get_connection() as session:
+            await session.execute(delete(Transaction).where(Transaction.user_id == user_id))
+            await session.execute(delete(User).where(User.id == user_id))
+
+    # A month with no rows yet still shows the latest activity before it; a past month never shows later rows.
+    assert [str(row["transaction_date"]) for row in december] == ["2026-11-30", "2026-11-28", "2026-10-20"]
+    assert [str(row["transaction_date"]) for row in october] == ["2026-10-20"]

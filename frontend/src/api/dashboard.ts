@@ -12,9 +12,12 @@ export type DashboardOverviewParams = {
   chartCategory?: string | null;
 };
 
-/** Null when the month has no spend. */
-export function fetchMonthlyInsight(month: string) {
-  return getJson<MonthlyInsight | null>("/dashboard/insight", { month });
+/** Null when the month has no transactions for the selected banks. */
+export function fetchMonthlyInsight(month: string, banks: string[] | null) {
+  return getJson<MonthlyInsight | null>("/dashboard/insight", {
+    month,
+    banks: banks && banks.length > 0 ? banks.join(",") : undefined,
+  });
 }
 
 export function fetchDashboardOverview({

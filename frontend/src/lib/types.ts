@@ -43,19 +43,29 @@ export type DashboardOverview = {
   freshness: BankFreshness[];
 };
 
-export type MonthlyInsight = {
+/** Ledger filters that bring back the rows an insight counted. */
+export type InsightLink = {
+  start: string | null;
+  end: string | null;
+  category: string | null;
+  bank: string | null;
+  q: string | null;
+  direction: "debit" | "credit" | null;
+};
+
+export type InsightCard = {
+  kind: string;
   sentence: string;
-  facts: {
-    category: string;
-    txn_count: number;
-    month_start: string;
-    month_end: string;
-    spend: number;
-    prev_spend: number;
-    delta_pct: number | null;
-  };
-  questions: string[];
-  generated_at: string;
+  basis: string;
+  txn_count: number;
+  link: InsightLink | null;
+  action: "ledger" | "import";
+  question: string | null;
+  warn: boolean;
+};
+
+export type MonthlyInsight = {
+  insights: InsightCard[];
 };
 
 export type BankFreshness = {

@@ -1,34 +1,13 @@
-import { useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 
 import { ledgerHref } from "@/components/transactions/LedgerDateRange";
 import { formatInrAmount, formatRelativeDate } from "@/lib/format";
 import type { Transaction } from "@/lib/types";
 
-/** Shows as many whole rows as fit the available height (never a partial row). */
+/** The latest rows (up to RECENT_ACTIVITY_LIMIT); the list scrolls when they don't all fit. */
 export function RecentActivityList({ rows }: { rows: Transaction[] }) {
-  const listRef = useRef<HTMLUListElement>(null);
-
-  // Rows that overflow the list are hidden with visibility (not display), so the list height
-  // never depends on how many rows are shown and hidden rows can't take focus.
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    function fit() {
-      if (!list) return;
-      for (const row of Array.from(list.children) as HTMLElement[]) {
-        const fits = row.offsetTop + row.offsetHeight <= list.clientHeight + 1;
-        row.style.visibility = fits ? "visible" : "hidden";
-      }
-    }
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [rows]);
-
   return (
-    <ul ref={listRef} className="ov-recent relative">
+    <ul className="ov-recent relative" aria-label="Recent transactions">
       {rows.map((row) => {
         const label = row.description || row.category;
         return (
