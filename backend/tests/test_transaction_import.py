@@ -1,5 +1,6 @@
-"""Transaction CSV/Excel import preview and reviewed commit."""
+"""Transaction CSV/Excel import preview, reviewed commit, and CSV export."""
 
+import csv
 from datetime import date
 from io import BytesIO
 from unittest.mock import AsyncMock, patch
@@ -7,6 +8,7 @@ import uuid
 
 import openpyxl
 import pytest
+from sqlalchemy import delete
 from fastapi.testclient import TestClient
 
 import os
@@ -16,6 +18,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret-key-for-pytest-only!!")
 from auth.deps import get_current_user
 from auth.models import User
 from auth.security import create_access_token
+from common.database import get_connection
 from main import app
 from tracker.bank_import.errors import BankStatementParseError
 from tracker.bank_import.columns import map_header_row
@@ -24,6 +27,8 @@ from tracker.bank_import.sbi import (
     map_statement_cells,
     read_excel_cells,
 )
+from tracker.models import Transaction
+from tracker.router.transactions import MAX_IMPORT_BYTES
 from tracker.schemas import (
     ImportPreviewResponse,
     ImportPreviewRow,
@@ -31,7 +36,7 @@ from tracker.schemas import (
     ReviewedImportRow,
     ReviewedImportResponse,
 )
-from tracker.services import import_reviewed_transactions, preview_transactions_import
+from tracker.services import export_transactions_csv, import_reviewed_transactions, preview_transactions_import
 
 client = TestClient(app)
 
@@ -1106,3 +1111,40 @@ def test_pdf_engine_rejects_text_without_rows():
 
     with pytest.raises(BankStatementParseError):
         parse_statement_pages(["Dear customer,\nYour card bill of 1,200.00 is due on 05/08/2026.\n"], [""])
+
+
+def test_import_preview_rejects_files_over_the_size_limit():
+    headers = _auth_headers()
+    response = client.post(
+        "/transactions/import/preview",
+        headers=headers,
+        data={"bank": "SBI"},
+        files={"file": ("big.csv", b"x" * (MAX_IMPORT_BYTES + 1), "text/csv")},
+    )
+    assert response.status_code == 413
+
+
+async def test_csv_export_neutralises_spreadsheet_formulas():
+    user_id = uuid.uuid4()
+    texts = ["=HYPERLINK(\"http://x\")", "+91 refund", "-500 reversal", "@SUM(A1)", "Swiggy order"]
+    async with get_connection() as session:
+        session.add(User(id=user_id, username=f"csv-{user_id}", email=f"{user_id}@example.com", password_hash="x"))
+        await session.flush()
+        session.add_all(
+            Transaction(user_id=user_id, amount=10, is_debit=True, category="Food", bank="=Bank",
+                        transaction_date=date(2026, 7, 1), description=text)
+            for text in texts
+        )
+    try:
+        out = await export_transactions_csv(date(2026, 7, 1), date(2026, 7, 31), None, None, user_id=user_id)
+        rows = list(csv.DictReader(out.splitlines()))
+        assert sorted(r["description"] for r in rows) == sorted(
+            ["'=HYPERLINK(\"http://x\")", "'+91 refund", "'-500 reversal", "'@SUM(A1)", "Swiggy order"]
+        )
+        assert {r["bank"] for r in rows} == {"'=Bank"}
+        assert {r["category"] for r in rows} == {"Food"}
+        assert {r["amount"] for r in rows} == {"10.00"}
+    finally:
+        async with get_connection() as session:
+            await session.execute(delete(Transaction).where(Transaction.user_id == user_id))
+            await session.execute(delete(User).where(User.id == user_id))

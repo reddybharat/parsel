@@ -14,7 +14,7 @@ from sqlalchemy import delete
 from auth.models import User
 from chat.agent.graph import _get_graph, start_turn
 from chat.agent.tools import AGENT_USER_ID, execute_query
-from common.database import AGENT_MAX_ROWS, get_connection
+from common.database import AGENT_MAX_ROWS, AGENT_MAX_VALUE_BYTES, get_connection
 from tracker.models import Transaction
 
 pytestmark = pytest.mark.anyio
@@ -121,6 +121,19 @@ async def test_agent_sees_sqlite_error_text_to_fix_its_query():
         )
         assert result["status"] == "error"
         assert "no such function: date_trunc" in result["error"]
+    finally:
+        await _drop_users(user_id)
+
+
+async def test_agent_cannot_build_huge_values():
+    user_id = await _add_user(1)
+    try:
+        result = await _run(f"SELECT length(zeroblob({AGENT_MAX_VALUE_BYTES + 1}))", user_id)
+        assert result["status"] == "error"
+        assert "too big" in result["error"]
+
+        ok = await _run(f"SELECT length(zeroblob({AGENT_MAX_VALUE_BYTES})) AS n", user_id)
+        assert ok["rows"] == [{"n": AGENT_MAX_VALUE_BYTES}]
     finally:
         await _drop_users(user_id)
 

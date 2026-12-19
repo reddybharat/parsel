@@ -3,6 +3,9 @@
 export const PASSWORD_HINT =
   "At least 8 characters, with uppercase, lowercase, a number, and a symbol.";
 
+// bcrypt's limit on the server; non-ASCII characters take several bytes each.
+const PASSWORD_MAX_BYTES = 72;
+
 export const PASSWORD_RULES: { label: string; error: string; test: (password: string) => boolean }[] = [
   { label: "At least 8 characters", error: "Password must be at least 8 characters.", test: (p) => p.length >= 8 },
   { label: "An uppercase letter", error: "Password must include an uppercase letter.", test: (p) => /[A-Z]/.test(p) },
@@ -12,5 +15,10 @@ export const PASSWORD_RULES: { label: string; error: string; test: (password: st
 ];
 
 export function passwordStrengthError(password: string): string | null {
-  return PASSWORD_RULES.find((rule) => !rule.test(password))?.error ?? null;
+  const failed = PASSWORD_RULES.find((rule) => !rule.test(password));
+  if (failed) return failed.error;
+  if (new TextEncoder().encode(password).length > PASSWORD_MAX_BYTES) {
+    return `Password must be at most ${PASSWORD_MAX_BYTES} bytes (about ${PASSWORD_MAX_BYTES} letters).`;
+  }
+  return null;
 }

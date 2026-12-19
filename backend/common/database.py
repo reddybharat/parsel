@@ -40,6 +40,8 @@ _AGENT_QUERY_TIMEOUT_SECONDS = 10
 _AGENT_PROGRESS_INTERVAL = 1000  # SQLite VM steps between timeout checks
 _AGENT_TABLE = "transactions"
 AGENT_MAX_ROWS = 200
+# Caps one string/blob value, so zeroblob()/randomblob() can't allocate gigabytes.
+AGENT_MAX_VALUE_BYTES = 10 * 1024 * 1024
 _AGENT_SCOPE_VIEW_PREFIX = "user_scope_"
 _AGENT_SCOPE_VIEW_TOKEN_BYTES = 8
 _AGENT_ALLOWED_ACTIONS = frozenset(
@@ -262,6 +264,7 @@ def _run_agent_query_sync(sql: str, user_id: uuid.UUID) -> tuple[list[dict[str, 
     uri = f"{get_database_path().resolve().as_uri()}?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     try:
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, AGENT_MAX_VALUE_BYTES)
         # Temp views shadow the real table, so the agent's `transactions` is only this
         # user's rows. str(UUID) is hex and dashes only, so the literal is safe.
         scope_view = f"{_AGENT_SCOPE_VIEW_PREFIX}{secrets.token_hex(_AGENT_SCOPE_VIEW_TOKEN_BYTES)}"

@@ -51,6 +51,7 @@ from tracker.schemas import (
 )
 
 # CSV column names (used for export)
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 CSV_FIELDS = [
     "transaction_date",
     "category",
@@ -352,6 +353,11 @@ async def export_transactions_csv(
     async with get_readonly_connection() as session:
         rows = (await session.execute(stmt)).mappings().all()
 
+    def text_cell(value: Optional[str]) -> str:
+        # Statement text starting with these opens as a formula in Excel/Sheets.
+        value = value or ""
+        return f"'{value}" if value.startswith(_CSV_FORMULA_PREFIXES) else value
+
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=CSV_FIELDS)
     writer.writeheader()
@@ -359,12 +365,12 @@ async def export_transactions_csv(
         writer.writerow(
             {
                 "transaction_date": row.get("transaction_date", ""),
-                "category": row.get("category", ""),
+                "category": text_cell(row.get("category")),
                 "amount": row.get("amount", ""),
                 "is_debit": str(bool(row.get("is_debit", True))).lower(),
-                "description": row.get("description") or "",
+                "description": text_cell(row.get("description")),
                 "payment_method": row.get("payment_method") or "",
-                "bank": row.get("bank") or "",
+                "bank": text_cell(row.get("bank")),
             }
         )
     return output.getvalue()
@@ -626,11 +632,14 @@ async def _parse_statement_for_preview(
 ) -> tuple[list[ImportPreviewRow], list[str], list[str], Optional[ReconciledStatement]]:
     """Any bank's statement: Excel or CSV through the column mapper, PDF through the generic engine."""
     try:
+        # Parsing is CPU-bound and can take seconds; keep it off the event loop.
         if kind == "pdf":
-            statement = extract_statement_rows(content, password=password)
-        else:
-            cells = read_excel_cells(content, password=password) if kind == "xlsx" else read_csv_rows(content)
+            statement = await asyncio.to_thread(extract_statement_rows, content, password=password)
+        elif kind == "xlsx":
+            cells = await asyncio.to_thread(read_excel_cells, content, password=password)
             statement = map_statement_cells(cells)
+        else:
+            statement = map_statement_cells(read_csv_rows(content))
     except (BankStatementPasswordError, BankStatementParseError) as exc:
         return [], [str(exc)], [], None
     rows, errors, category_names = await _preview_from_statement_rows(

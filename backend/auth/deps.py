@@ -31,4 +31,8 @@ async def get_current_user(
         raise unauthorized("User not found.")
     if not user.is_active:
         raise unauthorized("Account is disabled.")
+    # Whole seconds: JWT iat has no fraction, and the token change-password returns
+    # is issued in the same second as the change.
+    if int(payload["iat"]) < int(user.password_changed_at.timestamp()):
+        raise unauthorized("Password was changed. Sign in again.")
     return user

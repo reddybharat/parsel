@@ -10,6 +10,8 @@ _PASSWORD_LOWER_RE = re.compile(r"[a-z]")
 _PASSWORD_DIGIT_RE = re.compile(r"[0-9]")
 _PASSWORD_SYMBOL_RE = re.compile(r"[^A-Za-z0-9]")
 _NAME_MAX_LEN = 50
+# bcrypt refuses longer passwords; non-ASCII characters take several bytes each.
+PASSWORD_MAX_BYTES = 72
 
 
 def normalize_username(value: str) -> str:
@@ -39,6 +41,8 @@ def validate_password_strength(password: str) -> str:
         raise ValueError("Password must be at least 8 characters.")
     if len(password) > 128:
         raise ValueError("Password must be at most 128 characters.")
+    if len(password.encode("utf-8")) > PASSWORD_MAX_BYTES:
+        raise ValueError(f"Password must be at most {PASSWORD_MAX_BYTES} bytes (about {PASSWORD_MAX_BYTES} letters).")
     if not _PASSWORD_UPPER_RE.search(password):
         raise ValueError("Password must include an uppercase letter.")
     if not _PASSWORD_LOWER_RE.search(password):
