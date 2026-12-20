@@ -355,6 +355,71 @@ body,
   }
 }
 
+/* Landing preview cards land one after another; a stack with data-on="false" waits until it's on screen. */
+.layer {
+  animation: layer-in 600ms var(--ease-out) both;
+  animation-delay: var(--dl, 0ms);
+}
+
+@keyframes layer-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--fx, 0px), var(--fy, 12px));
+  }
+}
+
+.layer-chart {
+  animation: layer-reveal 900ms var(--ease-out) both;
+  animation-delay: calc(var(--dl, 0ms) + 250ms);
+}
+
+@keyframes layer-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.layer-fill {
+  transform-origin: left;
+  animation: layer-fill 700ms var(--ease-out) both;
+  animation-delay: calc(var(--dl, 0ms) + 250ms);
+}
+
+@keyframes layer-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.layer-pace {
+  animation: fade-in 300ms ease-out both;
+  animation-delay: calc(var(--dl, 0ms) + 700ms);
+}
+
+.layer-row {
+  --fx: 0px;
+  --fy: 6px;
+  animation: layer-in 400ms var(--ease-out) both;
+  animation-delay: calc(var(--dl, 0ms) + 150ms + var(--i, 0) * 45ms);
+}
+
+.layer-stack[data-on="false"] :is(.layer, .layer-chart, .layer-fill, .layer-pace, .layer-row) {
+  animation-play-state: paused;
+}
+
+.layer-front > * {
+  transition: transform 200ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .layer-front:hover > * {
+    transform: translateY(-3px);
+  }
+}
+
 /* React Bits StarBorder: a light makes one lap of the edge on load, and laps while hovered. */
 @property --star-angle {
   syntax: "<angle>";
@@ -474,6 +539,18 @@ body,
 
   .demo-msg {
     transform: none;
+  }
+
+  .layer,
+  .layer-chart,
+  .layer-fill,
+  .layer-pace,
+  .layer-row {
+    animation: none;
+  }
+
+  .layer-front > * {
+    transition: none;
   }
 }
 
