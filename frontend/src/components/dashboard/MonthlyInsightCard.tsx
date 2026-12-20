@@ -116,37 +116,41 @@ export function MonthlyInsightCard({
 
   const cards = data.insights;
   const count = cards.length;
+  const shown = cards[Math.min(current, count - 1)];
   return (
     <Carousel
       setApi={setApi}
       opts={{ loop: true, watchDrag: false, ...(reduceMotion ? { duration: REDUCED_MOTION_DURATION } : {}) }}
       aria-label={`Insights for ${name}`}
-      className="mt-1.5 flex min-h-0 flex-col"
+      // The first child is Embla's viewport: let it take the card's free height so the Ask box sits at the bottom.
+      className="mt-1.5 flex min-h-0 flex-1 flex-col [&>div:first-child]:min-h-0 [&>div:first-child]:flex-1"
     >
-      <CarouselContent>
+      <CarouselContent className="h-full">
         {cards.map((card, index) => (
           <CarouselItem
             key={`${card.kind}-${index}`}
             aria-label={`${index + 1} of ${count}: ${card.kind}`}
-            className="flex flex-col gap-1.5"
+            className="ov-slide flex min-h-0 flex-col gap-1.5 overflow-hidden"
           >
             <Badge
               variant="outline"
-              className={`self-start px-1.5 py-0 text-[11px] uppercase leading-4 tracking-wide ${
+              className={`shrink-0 self-start px-1.5 py-0 text-[11px] uppercase leading-4 tracking-wide ${
                 card.warn ? "border-parsel-outflow text-parsel-outflow" : "text-parsel-secondary"
               } ${card.action === "import" ? "border-dashed" : ""}`}
             >
               {card.kind}
             </Badge>
-            <p className="text-sm leading-snug text-parsel-neutral">{card.sentence}</p>
-            <p className="text-[11px] text-parsel-muted">{card.basis}</p>
-            <Link to={cardHref(card)} className="tlink mt-auto text-[11px] font-semibold text-parsel-primary">
-              {card.action === "import" ? "Import statement" : "See them"} ↗
-            </Link>
+            <p className="line-clamp-3 shrink-0 text-sm leading-snug text-parsel-neutral" title={card.sentence}>
+              {card.sentence}
+            </p>
+            <p className="shrink-0 truncate text-[11px] text-parsel-muted" title={card.basis}>
+              {card.basis}
+            </p>
             {card.question ? (
               <Link
                 to={`/chat?q=${encodeURIComponent(card.question)}`}
-                className="block border border-parsel-border px-2.5 py-1.5 text-left text-xs text-parsel-text press hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={card.question}
+                className="ov-ask mt-auto block shrink-0 truncate border border-parsel-border px-2.5 py-1.5 text-left text-xs text-parsel-text press hover:border-parsel-primary hover:text-parsel-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="font-semibold text-parsel-primary">Ask Parsel ›</span> {card.question}
               </Link>
@@ -154,29 +158,34 @@ export function MonthlyInsightCard({
           </CarouselItem>
         ))}
       </CarouselContent>
-      {count > 1 ? (
-        <div className="mt-2.5 flex items-center gap-2 border-t border-parsel-border pt-2">
-          <div className="flex flex-1 gap-[3px]">
-            {cards.map((card, index) => (
-              <button
-                key={`${card.kind}-${index}`}
-                type="button"
-                aria-label={`Insight ${index + 1}: ${card.kind}`}
-                aria-current={index === current}
-                onClick={() => api?.scrollTo(index)}
-                className={`h-1 flex-1 ${index === current ? "bg-parsel-primary" : "bg-parsel-soft hover:bg-parsel-border"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1`}
-              />
-            ))}
-          </div>
-          <div className="flex items-center gap-0.5">
-            <CarouselPrevious className={NAV_BUTTON} />
-            <span className="min-w-[2.75rem] text-center text-[11px] tabular-nums text-parsel-muted" aria-live="polite">
-              {current + 1} / {count}
-            </span>
-            <CarouselNext className={NAV_BUTTON} />
-          </div>
-        </div>
-      ) : null}
+      <div className="mt-2 flex shrink-0 items-center gap-2.5 border-t border-parsel-border pt-2">
+        <Link to={cardHref(shown)} className="tlink shrink-0 text-[11px] font-semibold text-parsel-primary">
+          {shown.action === "import" ? "Import statement" : "See them"} ↗
+        </Link>
+        {count > 1 ? (
+          <>
+            <div className="flex flex-1 gap-[3px]">
+              {cards.map((card, index) => (
+                <button
+                  key={`${card.kind}-${index}`}
+                  type="button"
+                  aria-label={`Insight ${index + 1}: ${card.kind}`}
+                  aria-current={index === current}
+                  onClick={() => api?.scrollTo(index)}
+                  className={`h-1 flex-1 ${index === current ? "bg-parsel-primary" : "bg-parsel-soft hover:bg-parsel-border"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1`}
+                />
+              ))}
+            </div>
+            <div className="flex items-center gap-0.5">
+              <CarouselPrevious className={NAV_BUTTON} />
+              <span className="min-w-[2.75rem] text-center text-[11px] tabular-nums text-parsel-muted" aria-live="polite">
+                {current + 1} / {count}
+              </span>
+              <CarouselNext className={NAV_BUTTON} />
+            </div>
+          </>
+        ) : null}
+      </div>
     </Carousel>
   );
 }

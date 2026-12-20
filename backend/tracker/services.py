@@ -4,6 +4,7 @@ Uses SQLAlchemy async session and tracker schemas; no UI dependencies.
 """
 
 import asyncio
+import calendar
 import csv
 import io
 import json
@@ -20,6 +21,7 @@ from tracker.category_service import (
     category_key,
     known_category_map,
     list_missing_category_names,
+    merchant_key,
     normalize_category_name,
     register_category_names,
     resolve_category_name,
@@ -1324,19 +1326,148 @@ async def _get_dashboard_recent(
         )
         rows = result.mappings().all()
 
-    return [
-        {
-            "id": row["id"],
-            "transaction_date": row["transaction_date"],
-            "category": row["category"],
-            "bank": row["bank"],
-            "payment_method": row["payment_method"],
-            "amount": float(row["amount"] or 0),
-            "is_debit": row["is_debit"],
-            "description": row["description"],
+    return [_dashboard_row(row) for row in rows]
+
+
+def _dashboard_row(row: Any) -> dict:
+    return {
+        "id": row["id"],
+        "transaction_date": row["transaction_date"],
+        "category": row["category"],
+        "bank": row["bank"],
+        "payment_method": row["payment_method"],
+        "amount": float(row["amount"] or 0),
+        "is_debit": row["is_debit"],
+        "description": row["description"],
+    }
+
+
+BIGGEST_SPENDS_LIMIT = 5
+
+
+def _as_date(value: date | str) -> date:
+    return date.fromisoformat(value[:10]) if isinstance(value, str) else value
+
+
+async def _get_dashboard_biggest(
+    bounds: dict[str, date],
+    *,
+    user_id: uuid.UUID,
+    banks: list[str] | None = None,
+) -> list[dict]:
+    """The focus month's largest debits that count as spending (investments and own transfers left out)."""
+    sql = """
+        SELECT id, transaction_date, category, bank, payment_method, amount, is_debit, description
+        FROM transactions
+        WHERE user_id = :user_id
+          AND is_debit = TRUE
+          AND transaction_date >= :month_now_start
+          AND transaction_date < :month_next_start
+          AND category NOT IN (:investments_category, :self_transfer_category, :wallet_top_up_category)
+          AND (NOT :filter_banks OR bank IN (SELECT value FROM json_each(:banks_json)))
+        ORDER BY amount DESC, transaction_date DESC
+        LIMIT :limit
+    """
+    async with get_readonly_connection() as session:
+        result = await session.execute(
+            text(sql),
+            {
+                "user_id": user_id,
+                "month_now_start": bounds["month_now_start"],
+                "month_next_start": bounds["month_next_start"],
+                "investments_category": INVESTMENTS_CATEGORY,
+                "self_transfer_category": SELF_TRANSFER_CATEGORY,
+                "wallet_top_up_category": WALLET_TOP_UP_CATEGORY,
+                "filter_banks": banks is not None,
+                "banks_json": json.dumps(banks or []),
+                "limit": BIGGEST_SPENDS_LIMIT,
+            },
+        )
+        return [_dashboard_row(row) for row in result.mappings().all()]
+
+
+async def _get_dashboard_investments(
+    bounds: dict[str, date],
+    *,
+    user_id: uuid.UUID,
+    banks: list[str] | None = None,
+    today: date | None = None,
+) -> dict:
+    """The focus month's Investments debits grouped by merchant, plus last month's total.
+
+    ``missing`` lists merchants paid in each of the two months before but not in the focus
+    month, though their bank's data already reaches the day they usually go out (a SIP that
+    was skipped, not one that's simply not due or not imported yet). Only for the current
+    month: a past month is over, so "not seen yet" would be wrong there.
+    """
+    month_start = bounds["month_now_start"]
+    prev_start = bounds["prev_month_start"]
+    sql = """
+        SELECT description, bank, amount, transaction_date
+        FROM transactions
+        WHERE user_id = :user_id
+          AND is_debit = TRUE
+          AND category = :investments_category
+          AND transaction_date >= :window_start
+          AND transaction_date < :month_next_start
+          AND (NOT :filter_banks OR bank IN (SELECT value FROM json_each(:banks_json)))
+        ORDER BY transaction_date, created_at
+    """
+    coverage_sql = "SELECT bank, MAX(transaction_date) AS last FROM transactions WHERE user_id = :user_id GROUP BY bank"
+    async with get_readonly_connection() as session:
+        coverage = {
+            row["bank"]: _as_date(row["last"])
+            for row in (await session.execute(text(coverage_sql), {"user_id": user_id})).mappings()
         }
-        for row in rows
-    ]
+        result = await session.execute(
+            text(sql),
+            {
+                "user_id": user_id,
+                "investments_category": INVESTMENTS_CATEGORY,
+                "window_start": _add_months(month_start, -2),
+                "month_next_start": bounds["month_next_start"],
+                "filter_banks": banks is not None,
+                "banks_json": json.dumps(banks or []),
+            },
+        )
+        rows = result.mappings().all()
+
+    # month bucket (0 = focus, 1 = last month, 2 = the month before) -> merchant -> group
+    buckets: list[dict[str, dict]] = [{}, {}, {}]
+    for row in rows:
+        day = _as_date(row["transaction_date"])
+        bucket = 0 if day >= month_start else 1 if day >= prev_start else 2
+        description = (row["description"] or "").strip()
+        key = merchant_key(description) or description.upper()
+        group = buckets[bucket].setdefault(key, {"count": 0, "amount": 0.0})
+        # Rows come oldest first, so the last one seen names the group.
+        group.update(label=description or INVESTMENTS_CATEGORY, bank=row["bank"], last_date=day)
+        group["count"] += 1
+        group["amount"] += float(row["amount"] or 0)
+
+    current, previous, before = buckets
+    is_current_month = month_start == (today or date.today()).replace(day=1)
+    last_day = calendar.monthrange(month_start.year, month_start.month)[1]
+
+    def overdue(group: dict) -> bool:
+        due = month_start.replace(day=min(group["last_date"].day, last_day))
+        covered = coverage.get(group["bank"])
+        return covered is not None and covered >= due
+
+    missing = (
+        [
+            {"label": g["label"], "bank": g["bank"], "amount": g["amount"], "last_date": g["last_date"]}
+            for key, g in previous.items()
+            if key in before and key not in current and overdue(g)
+        ]
+        if is_current_month
+        else []
+    )
+    return {
+        "previous_total": sum(g["amount"] for g in previous.values()),
+        "items": sorted(current.values(), key=lambda g: g["amount"], reverse=True),
+        "missing": sorted(missing, key=lambda g: g["amount"], reverse=True),
+    }
 
 
 _PORTFOLIO_SQL = """
@@ -1458,11 +1589,13 @@ async def get_dashboard_overview(
     bounds = _dashboard_bounds(months, focus_month)
     chart_category = (chart_category or "").strip() or None
 
-    aggregates, recent_items, profile_banks, portfolio, freshness = await asyncio.gather(
+    aggregates, recent_items, biggest, investments, profile_banks, portfolio, freshness = await asyncio.gather(
         _get_dashboard_aggregates(
             bounds, months, user_id=user_id, banks=bank_filter, chart_category=chart_category
         ),
         _get_dashboard_recent(recent_limit, bounds, user_id=user_id, banks=bank_filter),
+        _get_dashboard_biggest(bounds, user_id=user_id, banks=bank_filter),
+        _get_dashboard_investments(bounds, user_id=user_id, banks=bank_filter),
         bank_service.list_profile_bank_names(user_id),
         _get_portfolio_balance(bounds, user_id=user_id, banks=bank_filter),
         _get_bank_freshness(user_id=user_id),
@@ -1472,6 +1605,8 @@ async def get_dashboard_overview(
         "summary": {**aggregates["summary"], **portfolio},
         "trend": {"months": months, "points": aggregates["trend_points"]},
         "recent": {"items": recent_items},
+        "biggest": {"items": biggest},
+        "investments": investments,
         "highlights": aggregates["highlights"],
         "daily_spend": aggregates["daily_spend"],
         "category_spend": aggregates["category_spend"],

@@ -32,7 +32,7 @@ Import the statement your bank already emails you, check every row before it's s
 | | |
 |---|---|
 | **Guided setup** | Five short steps for a new account: banks and opening balances, a first statement, categories, budgets, and Ask Parsel if you want it. Budgets can be suggested from your take-home income, worked out in the browser and never saved. |
-| **Dashboard** | Bank balance, inflow, spending, investments, money left over and projected spend for the month. Daily or monthly spend charts, budget cards for up to 8 categories, how fresh each bank's data is, and a carousel of insights for the month. |
+| **Dashboard** | Bank balance, inflow, spending, investments, money left over and projected spend for the month. Daily or monthly spend charts, budget cards for up to 4 categories, how fresh each bank's data is, and a carousel of insights for the month. |
 | **Statement import** | Excel (`.xlsx`, password-protected too), CSV and PDF from any bank. Rows land in a review table with categories pre-filled from your own history. Nothing is saved until you import. |
 | **Ledger** | Search, filter, sort, add, edit and delete transactions. Export what you filtered to CSV. |
 | **Banks and categories** | SBI, Kotak, HDFC, Slice, ICICI, Axis, IDFC FIRST, or any bank name you type. System categories plus up to 10 of your own, each with an optional monthly budget. |

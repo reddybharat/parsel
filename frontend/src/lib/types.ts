@@ -23,6 +23,11 @@ export type DashboardOverview = {
   recent: {
     items: Transaction[];
   };
+  /** The focus month's largest debits that count as spending. */
+  biggest: {
+    items: Transaction[];
+  };
+  investments: DashboardInvestments;
   highlights: {
     top_category: { category: string | null; spend: number };
     total_inflow: number;
@@ -66,6 +71,14 @@ export type InsightCard = {
 
 export type MonthlyInsight = {
   insights: InsightCard[];
+};
+
+/** The focus month's Investments debits grouped by merchant. */
+export type DashboardInvestments = {
+  previous_total: number;
+  items: Array<{ label: string; bank: string | null; count: number; amount: number; last_date: string }>;
+  /** Paid in each of the two months before, not yet this month; only for the current month. */
+  missing: Array<{ label: string; bank: string | null; amount: number; last_date: string }>;
 };
 
 export type BankFreshness = {

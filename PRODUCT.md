@@ -21,7 +21,7 @@ INR-first personal ledger that stays on the user's machine, with conversational 
 ## Operating Context
 
 - Guided five-step setup for new accounts: banks and opening balances, first import, categories, budgets, Ask Parsel (optional)
-- Overview dashboard: bank balance, inflow, spending, left over, projected spend, spend charts, budget cards, data freshness, rule-based insights carousel; month and bank filters
+- Overview dashboard: bank balance, inflow, spending, left over, projected spend, spend charts, budget cards, biggest spends, investments by where they went, data freshness with per-bank import links, rule-based insights carousel; month and bank filters
 - Searchable ledger to filter, sort, create, edit, delete, and export transactions (including by bank)
 - Bulk import of bank statements (Excel, CSV and PDF from any bank, checked against the running balance), with review before save
 - Ask Parsel chat for read-only questions over transaction data (including bank-scoped totals)
@@ -32,7 +32,7 @@ INR-first personal ledger that stays on the user's machine, with conversational 
 
 - All amounts are stored and displayed in Indian Rupees (₹)
 - Each transaction carries a `bank` label from the user's profile banks (catalog SBI, Kotak, Slice, HDFC, ICICI, Axis, IDFC FIRST, or a custom name); new creates/imports require an active one. Statement import works for any bank, catalog or custom
-- Up to 10 custom categories; monthly budgets on spending categories; up to 8 dashboard budget picks
+- Up to 10 custom categories; monthly budgets on spending categories; up to 4 dashboard budget picks
 - Multi-user: transactions and chat threads are scoped to the authenticated user
 - Chat assistant is read-only over transaction data (no write tools for money movement)
 - Stack: React (Vite) frontend, FastAPI backend, SQLite (one local file); started with per-OS setup/start scripts

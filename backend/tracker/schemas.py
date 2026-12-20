@@ -263,6 +263,31 @@ class DashboardRecentResponse(BaseModel):
     items: list[DashboardRecentItem]
 
 
+class DashboardInvestmentGroup(BaseModel):
+    """Investments debits to one merchant in the focus month."""
+
+    label: str
+    bank: Optional[str] = None
+    count: int
+    amount: float
+    last_date: date
+
+
+class DashboardMissingInvestment(BaseModel):
+    """Paid in each of the two months before; nothing yet this month."""
+
+    label: str
+    bank: Optional[str] = None
+    amount: float
+    last_date: date
+
+
+class DashboardInvestmentsResponse(BaseModel):
+    previous_total: float = 0.0
+    items: list[DashboardInvestmentGroup] = Field(default_factory=list)
+    missing: list[DashboardMissingInvestment] = Field(default_factory=list)
+
+
 class DashboardTopCategory(BaseModel):
     category: Optional[str] = None
     spend: float = 0.0
@@ -338,6 +363,8 @@ class DashboardOverviewResponse(BaseModel):
     summary: DashboardSummaryResponse
     trend: DashboardTrendResponse
     recent: DashboardRecentResponse
+    biggest: DashboardRecentResponse = Field(default_factory=lambda: DashboardRecentResponse(items=[]))
+    investments: DashboardInvestmentsResponse = Field(default_factory=DashboardInvestmentsResponse)
     highlights: DashboardHighlightsResponse
     daily_spend: DashboardDailySpendResponse
     category_spend: DashboardCategorySpendResponse

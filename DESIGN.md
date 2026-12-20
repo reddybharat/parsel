@@ -105,11 +105,18 @@ Parsel is a sharp personal INR console: black/white chrome, zero radius, JetBrai
 
 Operate-mode density. Overview card gaps ≈ 6px (`gap-1.5`). Sharp tiles, no soft radius.
 
-**Overview grid.** At `lg` and at least 560px tall it is one fixed screen with no scroll: KPI row, data freshness strip, net-balance strip (chart + Daily/Monthly toggle), a 4×2 grid of up to 8 category budget cards (free slots are dashed outlines; the first one nudges to Settings › Categories & budgets), and a right column with the insight above Recent Activity. Content shrinks to fit (budget cards drop detail by container height; Recent Activity shows only whole rows). Below that it is a single scrolling column in the same order.
+**Shell.** One 52px top bar: logo top left (mark + PARSEL, the only place it appears in the app), then plain-text underline tabs Home · Ledger · Import · Ask Parsel · Settings, then the theme toggle and the account avatar on the right. One underline slides to the active tab. Below 768px the tabs fold into a ☰ drawer with the same five items and their line icons.
+
+**Overview grid.** At ≥1024px wide and at least 560px tall it is one fixed screen with no page scroll: a greeting row over two columns.
+- Greeting: "Welcome back, …" with the page filters under it as one sentence, "Overview of **Dec 2026** for **all banks**", each bold part opening its picker. On the right, the data status: one sentence when a bank is over a week behind ("All 3 banks need a new statement, so totals may be missing transactions.") with an Import statements button and a Details popover (per bank: how far its data goes, when it was imported, an Import link that preselects that bank, and how to get a statement). A quiet ✓ line when nothing is behind.
+- Left two thirds: the hero (Net balance, the spend chart with Daily|Monthly and the category filter on its title line, balances by bank under it), then Recent Activity | a 2×2 grid of up to 4 budget cards. Recent rows show the bank logo, "date · bank" and, when the card is wide enough, the category.
+- Right third, top to bottom: This month (Spending, Inflow · Invested · Left over, Projected, Biggest spends, All budgets) at its natural height; Insights at the height of its tallest slide; Investments in the rest (the month's investments grouped by where they went, each one's share, and a muted "Not seen yet" row for any that went out in each of the last two months but not this one, though its bank's data already goes past the day it usually goes out).
+
+Recent Activity and the Investments list scroll inside their boxes. Content shrinks to fit: budget cards drop detail by container height, and under 200px of width the status moves next to the % and the amount reads "spent / limit"; Biggest spends shows 5, 4 or 3 rows by the right column's height and hides below 700px; the insight's Ask Parsel box gives way on short columns; under 640px of window height Investments hides (This month still shows the Invested figure). Budget bars (and All budgets) carry a pace tick for the current month. Below that size it is a single scrolling column in DOM order, so Tab order matches the screen: greeting, hero, Recent Activity, budget cards, This month, Insights, Investments.
 
 **The Click-Through Rule.** Every number, card, bar and row on the Overview opens the Ledger already filtered (`ledgerHref`). Clickable tiles are real links with a cyan hover border, a ↗ on hover-capable devices, a 2px focus ring and a small press scale that is off under reduced motion. Status (stale, near limit, over) is always text as well as color.
 
-**Chart toggle.** The Daily|Monthly control sits first in the month/bank controls row, defaults to Monthly and is remembered in `localStorage` (`parsel.overview.spendChart`).
+**Chart toggle.** The Daily|Monthly control sits on the chart's title line, before the category filter, defaults to Monthly and is remembered in `localStorage` (`parsel.overview.spendChart`).
 
 ## Elevation & Depth
 
@@ -124,12 +131,12 @@ Flat by default. Structure from canvas → surface + 1px borders only.
 ### Brand mark
 The logo is a prompt caret reading into a squared, curveless **P** — the console and the name in one glyph. Built on a 24-unit grid: 2-unit strokes, square caps, miter joins, ink spanning 10 units of cap height. Lives in `frontend/src/components/brand/ParselMark.tsx` and inherits `currentColor`.
 
-- **Lockup:** mark then wordmark, both cyan, mark set to roughly 0.72em so its ink matches the wordmark's cap height. Used on the landing nav and hero, and on auth. The in-app header stays wordmark-only — the shell already carries the mark in the rail.
-- **Nav rail:** the mark *is* the Ask Parsel item's icon, at 1.25-unit strokes so it matches the weight of the sibling line icons.
+- **Lockup:** mark then wordmark, both cyan, mark set to roughly 0.72em so its ink matches the wordmark's cap height. Used on the landing nav and hero, on auth, and once in the app's top bar, top left.
+- **Drawer nav (phones):** the mark *is* the Ask Parsel item's icon, at 1.25-unit strokes so it matches the weight of the sibling line icons. The top-bar tabs are plain text, no icons.
 - **Chip:** on the inverted ink surface (`--parsel-nav-active-bg` / `-text`) for the assistant avatar. Never cyan-on-chip — the chip flips to near-white in dark mode.
 - **App icon:** cyan square, ink glyph, heavier 3-unit strokes so the P's counter survives at 16px.
 
-**The One Mark Rule.** Geometry is fixed: the mark is only ever recolored through `currentColor` and re-weighted for optical size (1.25 in the rail, 2 default, 3 at icon scale). Never redraw it with curves, rounded caps, or a second color.
+**The One Mark Rule.** Geometry is fixed: the mark is only ever recolored through `currentColor` and re-weighted for optical size (1.25 in the drawer nav, 2 default, 3 at icon scale). Never redraw it with curves, rounded caps, or a second color.
 
 ### Buttons
 Primary = cyan fill. Outline = hairline mono. Sharp corners, no shadow.

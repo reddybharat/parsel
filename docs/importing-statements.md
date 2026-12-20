@@ -1,6 +1,6 @@
 # Importing statements
 
-Go to **Import Data**, pick the bank, and choose the file your bank gave you.
+Go to **Import**, pick the bank, and choose the file your bank gave you.
 
 | Format | Notes |
 |---|---|

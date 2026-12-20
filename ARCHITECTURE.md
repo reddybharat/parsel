@@ -45,16 +45,16 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
 
 ## Frontend structure
 
-- `frontend/src/App.tsx`: routes. `RequireAuth` guards everything past login; `RequireProfileBanks` sends a user with no banks to `/setup/banks`; `AuthenticatedShell` wraps pages in `components/layout/AppShell.tsx`, the sidebar layout (menu button on phones).
+- `frontend/src/App.tsx`: routes. `RequireAuth` guards everything past login; `RequireProfileBanks` sends a user with no banks to `/setup/banks`; `AuthenticatedShell` wraps pages in `components/layout/AppShell.tsx`: a top bar with the logo, underline tabs (Home, Ledger, Import, Ask Parsel, Settings), theme toggle and account menu; below 768px the tabs move into a ☰ drawer.
 - `frontend/src/lib/auth.tsx`: AuthProvider and token session helpers.
 - `frontend/src/pages/LandingPage.tsx`: public landing page.
 - `frontend/src/pages/AuthPage.tsx`: login and register (live password checklist from `lib/password.ts`).
 - `frontend/src/pages/BankSetupPage.tsx`, `SetupImportPage.tsx`, `SetupCategoriesPage.tsx`, `SetupBudgetsPage.tsx`, `SetupAiPage.tsx`: guided setup inside `components/setup/SetupLayout.tsx`. Budget suggestions from take-home income are computed in the browser and never sent. Finishing lands on `/overview?welcome=1`.
 - `frontend/src/pages/SettingsPage.tsx`: profile, appearance, password, Ask Parsel (`components/settings/AiSettings.tsx`, shared with onboarding), banks (`components/settings/BanksManager.tsx`), categories and budgets (`components/settings/CategoryLimits.tsx`).
-- `frontend/src/pages/OverviewPage.tsx`: dashboard view with month and multi-bank filters.
+- `frontend/src/pages/OverviewPage.tsx`: dashboard: greeting with the month and multi-bank filters as a sentence and the data status, then a left column (Net balance chart, Recent Activity, budget cards) and a right column (This month with Biggest spends, Insights carousel, Investments) in one fixed screen (stacked below 1024×560).
 - `frontend/src/pages/SearchPage.tsx`: searchable transaction ledger with bank column/filter, edit/delete/export.
 - `frontend/src/components/data-table/`: reusable TanStack Table pieces (shell, sortable header, pagination, column visibility, filter select) driven in manual mode against server-side paging.
-- `frontend/src/pages/AddPage.tsx`: Import Data page: transaction create/import (CSV or bank statement) with review table; banks are the user's active profile banks from `/config/tracker`.
+- `frontend/src/pages/AddPage.tsx`: Import page: transaction create/import (CSV or bank statement) with review table; banks are the user's active profile banks from `/config/tracker`; `?bank=` preselects one (ignored unless it is one of them).
 - `frontend/src/pages/ChatPage.tsx`: Ask Parsel chat UI with invoke/resume/exit flow, the header model picker (installed Ollama models) and the AI-off notice.
 - `frontend/src/api/`: fetch wrappers for API calls (Bearer token attached in `client.ts`).
 
@@ -67,7 +67,7 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
 | `/setup/banks` → `/setup/import` → `/setup/categories` → `/setup/budgets` → `/setup/ai` | Guided setup; a user with no banks is sent to `/setup/banks` |
 | `/overview` | Dashboard |
 | `/ledger/search` | Ledger: search and manage transactions |
-| `/ledger/add` | Import Data: add a transaction or import a statement |
+| `/ledger/add` | Import: add a transaction or import a statement |
 | `/chat` | Ask Parsel |
 | `/settings` | Profile, appearance, password, Ask Parsel, banks, categories and budgets |
 
@@ -83,7 +83,7 @@ Engines use `NullPool` (opening a SQLite connection is cheap). Column types in `
   - `/categories` — list, add, rename (`PATCH`), delete; `PUT /categories/limits` saves many budgets and the dashboard picks (max 8) in one all-or-nothing write
   - `/transactions` — create, `PATCH`/`DELETE /transactions/{id}`, `GET /transactions/search`, `GET /transactions/export` (CSV)
   - `POST /transactions/import/preview` — reads an Excel, CSV or PDF statement (optional file password) into rows for review, with suggested categories and the balance match counts; saves nothing. `POST /transactions/import/reviewed` saves the rows the user kept
-  - `/dashboard/overview` — optional `banks=` filter; returns `active_banks`, per-category `prev_spend`/`txn_count` and per-bank `freshness`
+  - `/dashboard/overview` — optional `banks=` filter; returns `active_banks`, per-category `prev_spend`/`txn_count`, per-bank `freshness`, the month's 5 `biggest` spends (non-spend categories left out) and `investments` (Investments debits grouped by merchant, last month's total, and for the current month the regular ones not seen yet)
   - `/dashboard/insight?month=YYYY-MM&banks=…` — up to 5 rule-based insight cards for the month and bank filter, or null when the month has no transactions. Each card has a kind, a sentence, a basis line and the ledger filters that bring back the rows it counted. Comparisons use the same days of the previous month and stop at the earliest date every active bank has data for. With Ask Parsel on, each card also carries one suggested Chat question. Worked out on every request; separate from the overview
   - `PUT /categories/{name}/limit` — one monthly category limit, stored in `users.preferences.category_limits` (no table)
 - Every route except register and login needs `Authorization: Bearer <token>`, and each user only sees and changes their own data.

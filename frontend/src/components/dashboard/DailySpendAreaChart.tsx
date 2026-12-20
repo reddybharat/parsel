@@ -38,7 +38,7 @@ export function DailySpendAreaChart({
           <CardDescription>{monthLabel} — day-by-day spending</CardDescription>
         </CardHeader>
         <CardContent className="flex min-h-0 flex-1 flex-col px-0 pt-4">
-          <div className="flex h-full min-h-[7rem] items-center justify-center rounded-lg bg-muted text-xs text-muted-foreground">
+          <div className={`flex h-full ${compact ? "min-h-0" : "min-h-[7rem]"} items-center justify-center rounded-lg bg-muted text-xs text-muted-foreground`}>
             No spending recorded this month
           </div>
         </CardContent>

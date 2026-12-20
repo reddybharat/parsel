@@ -36,7 +36,7 @@ export function SetupImportPage(): JSX.Element {
       // While reviewing, the table takes the full width and a bounded height (it scrolls inside
       // itself); on phones the page scrolls.
       columnClassName={reviewRows.length > 0 ? "sm:min-h-0" : "max-w-6xl"}
-      hint="You can import any time later from Import Data."
+      hint="You can import any time later from the Import tab."
       onBack={() => leaveTo(PREVIOUS_STEP)}
       actions={
         <Button type="button" variant={imported ? "default" : "outline"} onClick={() => leaveTo(NEXT_STEP)}>
