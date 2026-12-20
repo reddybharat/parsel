@@ -23,7 +23,8 @@ const TILE = "relative min-w-0 border border-parsel-border bg-parsel-surface";
 const TINY = "text-[10.5px] text-parsel-muted";
 const HEADLINE = "Your bank statements, in one ledger.";
 const NET_BALANCE = 214680;
-const HERO_COUNT_DELAY_MS = 700;
+const HERO_COUNT_DELAY_MS = 300;
+const HERO_COUNT_DURATION_MS = 700;
 const WHOLE_RUPEES = 0;
 const formatWhole = (amount: number): string => formatInrAmount(amount, WHOLE_RUPEES);
 
@@ -257,7 +258,7 @@ function NetBalanceCard() {
       </div>
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="tabular-nums text-[28px] font-semibold leading-tight">
-          <CountUp value={NET_BALANCE} format={formatWhole} delay={HERO_COUNT_DELAY_MS} />
+          <CountUp value={NET_BALANCE} format={formatWhole} delay={HERO_COUNT_DELAY_MS} duration={HERO_COUNT_DURATION_MS} />
         </span>
         <span className="bg-parsel-danger-bg px-1.5 py-px text-[10.5px] font-medium text-parsel-outflow">▲ 4.2% spend</span>
       </div>
@@ -462,13 +463,13 @@ function Hero() {
         </div>
 
         <LayerStack className="min-[960px]:h-[420px]">
-          <Layer className="z-[1] min-[960px]:left-0 min-[960px]:top-0 min-[960px]:w-[86%]" delay={480}>
+          <Layer className="z-[1] min-[960px]:left-0 min-[960px]:top-0 min-[960px]:w-[86%]" delay={150}>
             <NetBalanceCard />
           </Layer>
-          <Layer front from="right" className="z-[3] min-[960px]:right-0 min-[960px]:top-24 min-[960px]:w-[38%]" delay={620}>
+          <Layer front from="right" className="z-[3] min-[960px]:right-0 min-[960px]:top-24 min-[960px]:w-[38%]" delay={250}>
             <BudgetCard budget={BUDGETS[0]} />
           </Layer>
-          <Layer front className="z-[2] min-[960px]:bottom-0 min-[960px]:left-[10%] min-[960px]:w-[72%]" delay={760}>
+          <Layer front className="z-[2] min-[960px]:bottom-0 min-[960px]:left-[10%] min-[960px]:w-[72%]" delay={350}>
             <ThisMonthCard />
           </Layer>
         </LayerStack>
