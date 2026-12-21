@@ -137,6 +137,7 @@ body,
 
 .chat-markdown {
   line-height: 1.5;
+  overflow-wrap: break-word;
 }
 
 .chat-markdown > *:first-child {
@@ -219,6 +220,8 @@ body,
 .chat-markdown a {
   color: var(--parsel-primary);
   text-decoration: underline;
+  text-underline-position: from-font;
+  text-decoration-thickness: from-font;
 }
 
 .chat-markdown table {

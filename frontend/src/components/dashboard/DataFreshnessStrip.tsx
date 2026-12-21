@@ -75,7 +75,7 @@ export function DataFreshnessStrip({ freshness, className }: { freshness: BankFr
               </span>
               <span
                 className={cn(
-                  "border px-1.5 text-[11px] font-semibold leading-[18px]",
+                  "border px-1.5 text-[11px] font-semibold leading-[1.64]",
                   row.behind ? "border-parsel-outflow text-parsel-outflow" : "border-parsel-inflow text-parsel-inflow",
                 )}
               >
@@ -91,7 +91,7 @@ export function DataFreshnessStrip({ freshness, className }: { freshness: BankFr
             </li>
           ))}
         </ul>
-        <p className="px-3 py-2 text-[11px] leading-snug text-parsel-muted">
+        <p className="px-3 py-2 text-[11px] text-parsel-muted">
           Download the account statement from your bank's net banking (Excel, CSV or PDF), then drop it on Import.
           Parsel skips rows it already has.
         </p>

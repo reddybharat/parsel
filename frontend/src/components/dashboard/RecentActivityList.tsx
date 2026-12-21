@@ -31,7 +31,7 @@ export function RecentActivityList({ rows }: { rows: Transaction[] }) {
                   {row.bank ? ` · ${row.bank}` : null}
                 </span>
               </span>
-              <span className="ov-pill hidden shrink-0 border border-parsel-border px-1.5 text-[11px] leading-[18px] text-parsel-secondary">
+              <span className="ov-pill hidden shrink-0 border border-parsel-border px-1.5 text-[11px] leading-[1.64] text-parsel-secondary">
                 {row.category}
               </span>
               <span

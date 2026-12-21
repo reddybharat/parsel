@@ -235,7 +235,7 @@ function Layer({
   className?: string;
   children: ReactNode;
 }) {
-  const offset = from === "right" ? { "--fx": "16px", "--fy": "0px" } : {};
+  const offset: Record<string, string> = from === "right" ? { "--fx": "16px", "--fy": "0px" } : {};
   return (
     <div
       className={cn("layer relative min-[960px]:absolute", front && "layer-front", className)}
@@ -251,7 +251,7 @@ function NetBalanceCard() {
     <div className={cn(TILE, "px-3.5 py-3")}>
       <div className="flex items-start justify-between gap-2">
         <span className={SECTION_LABEL}>Net balance</span>
-        <span className="flex border border-parsel-border text-[11px] leading-[22px]">
+        <span className="flex border border-parsel-border text-[11px] leading-[2]">
           <span className="px-2 text-parsel-muted">Daily</span>
           <span className="bg-parsel-soft px-2">Monthly</span>
         </span>
@@ -316,7 +316,7 @@ function BudgetCard({ budget }: { budget: (typeof BUDGETS)[number] }) {
         <span className="truncate text-sm font-semibold">{budget.category}</span>
         <span
           className={cn(
-            "border px-1 text-[10.5px] leading-4",
+            "border px-1 text-[10.5px] leading-[1.5]",
             budget.status === "Near" || over ? "border-parsel-outflow text-parsel-outflow" : "border-parsel-border text-parsel-muted",
           )}
         >
@@ -354,7 +354,7 @@ function RecentCard() {
                 {row.date} · {row.bank}
               </span>
             </span>
-            <span className="shrink-0 border border-parsel-border px-1.5 text-[11px] leading-[18px] text-parsel-secondary max-sm:hidden dark:text-parsel-muted">
+            <span className="shrink-0 border border-parsel-border px-1.5 text-[11px] leading-[1.64] text-parsel-secondary max-sm:hidden dark:text-parsel-muted">
               {row.category}
             </span>
             <span className={cn("w-[76px] shrink-0 text-right text-[13px] font-semibold tabular-nums", row.debit ? "text-parsel-outflow" : "text-parsel-inflow")}>
@@ -374,7 +374,7 @@ function InsightCard() {
         <span className={SECTION_LABEL}>Insights</span>
         <span className={TINY}>November</span>
       </span>
-      <span className="mt-1.5 inline-block border border-parsel-primary px-1.5 text-[10.5px] uppercase leading-4 tracking-wide text-parsel-primary">
+      <span className="mt-1.5 inline-block border border-parsel-primary px-1.5 text-[10.5px] uppercase leading-[1.5] tracking-wide text-parsel-primary">
         Trend
       </span>
       <p className="mt-1.5 text-[13px] leading-snug">Groceries is up 26% on October: ₹8,940 against ₹7,120.</p>
@@ -750,7 +750,7 @@ export function LandingPage() {
 
         <section aria-labelledby="close" className="bg-parsel-surface">
           <div className={cn(WRAP, "flex flex-col items-center py-[120px] text-center")}>
-            <h2 id="close" className="text-[clamp(26px,3vw,36px)] font-semibold tracking-[-0.015em]">
+            <h2 id="close" className="text-[clamp(26px,3vw,36px)] font-semibold leading-[1.2] tracking-[-0.015em]">
               Open your ledger
             </h2>
             <p className="mt-3 max-w-[44ch] text-parsel-muted">

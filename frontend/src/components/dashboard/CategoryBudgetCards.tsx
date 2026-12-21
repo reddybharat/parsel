@@ -161,7 +161,7 @@ export function CategoryBudgetCards({
                   <Delta spend={card.spend} prevSpend={card.prevSpend} />
                 </span>
                 {status ? (
-                  <span className={`ov-wide border px-1 leading-4 ${status.className}`}>{status.label}</span>
+                  <span className={`ov-wide border px-1 leading-[1.45] ${status.className}`}>{status.label}</span>
                 ) : null}
               </span>
             </div>

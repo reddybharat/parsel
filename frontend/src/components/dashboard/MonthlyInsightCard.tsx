@@ -134,13 +134,13 @@ export function MonthlyInsightCard({
           >
             <Badge
               variant="outline"
-              className={`shrink-0 self-start px-1.5 py-0 text-[11px] uppercase leading-4 tracking-wide ${
+              className={`shrink-0 self-start px-1.5 py-0 text-[11px] uppercase leading-[1.45] tracking-wide ${
                 card.warn ? "border-parsel-outflow text-parsel-outflow" : "text-parsel-secondary"
               } ${card.action === "import" ? "border-dashed" : ""}`}
             >
               {card.kind}
             </Badge>
-            <p className="line-clamp-3 shrink-0 text-sm leading-snug text-parsel-neutral" title={card.sentence}>
+            <p className="line-clamp-3 shrink-0 text-sm leading-[1.4] text-parsel-neutral" title={card.sentence}>
               {card.sentence}
             </p>
             <p className="shrink-0 truncate text-[11px] text-parsel-muted" title={card.basis}>

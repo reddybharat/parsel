@@ -640,7 +640,7 @@ export function ChatPage() {
           <div className="flex items-end gap-2 rounded-none border border-parsel-border bg-parsel-soft px-3 py-1.5 focus-within:border-parsel-primary focus-within:ring-1 focus-within:ring-parsel-primary">
             {/* shortcut: field-sizing auto-grows in Chromium only; elsewhere the box stays one row and scrolls. Add JS resize if Safari/Firefox users complain. */}
             <textarea
-              className="max-h-40 min-h-9 w-full resize-none border-0 bg-transparent px-1 py-2 text-sm leading-5 outline-none [field-sizing:content] placeholder:text-parsel-muted disabled:cursor-not-allowed disabled:opacity-50"
+              className="max-h-40 min-h-9 w-full resize-none border-0 bg-transparent px-1 py-2 text-base leading-[1.43] outline-none md:text-sm [field-sizing:content] placeholder:text-parsel-muted disabled:cursor-not-allowed disabled:opacity-50"
               rows={1}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}

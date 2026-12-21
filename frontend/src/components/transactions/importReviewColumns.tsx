@@ -81,7 +81,7 @@ function ImportDescriptionField({
       aria-label={label}
       rows={1}
       onChange={(e: ChangeEvent<HTMLTextAreaElement>) => onChange(e.target.value || null)}
-      className="min-h-7 resize-none overflow-hidden rounded-none border-input px-2 py-1.5 text-xs leading-snug shadow-none"
+      className="min-h-7 resize-none overflow-hidden rounded-none border-input px-2 py-1.5 text-xs leading-normal shadow-none"
     />
   );
 }
