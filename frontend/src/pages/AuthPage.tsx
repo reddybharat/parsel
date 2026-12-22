@@ -16,6 +16,12 @@ type Mode = "login" | "register";
 const ERROR_ID = "auth-error";
 const USERNAME_HINT_ID = "username-hint";
 const PASSWORD_RULES_ID = "password-rules";
+const DEFAULT_NEXT = "/overview";
+
+/** The ?next= path to open after sign-in; same-site paths only ("//host", "/\\host" and tab tricks leave the app). */
+function safeNext(requested: string | null): string {
+  return requested && /^\/(?![/\\])[^\t\n\r\\]*$/.test(requested) ? requested : DEFAULT_NEXT;
+}
 const FIELD = "mb-4 grid gap-1.5";
 const ALT_LINK = "tlink font-semibold text-parsel-primary";
 
@@ -111,8 +117,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const [errorMode, setErrorMode] = useState<Mode>(mode);
 
   if (isAuthenticated) {
-    const next = searchParams.get("next") || "/overview";
-    return <Navigate to={next} replace />;
+    return <Navigate to={safeNext(searchParams.get("next"))} replace />;
   }
 
   const isRegister = mode === "register";
@@ -150,8 +155,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
       } else {
         await login(loginId.trim(), password);
       }
-      const next = searchParams.get("next") || "/overview";
-      navigate(next, { replace: true });
+      navigate(safeNext(searchParams.get("next")), { replace: true });
     } catch (err) {
       showError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {

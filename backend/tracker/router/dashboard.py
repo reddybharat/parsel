@@ -13,6 +13,7 @@ from tracker.schemas import (
     MonthlyInsightResponse,
 )
 from tracker.services import (
+    _normalize_banks_filter,
     get_dashboard_overview,
 )
 
@@ -80,8 +81,16 @@ async def dashboard_insight(
         pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
         description="Focus month as YYYY-MM.",
     ),
+    banks: Optional[str] = Query(
+        None,
+        description="Optional comma-separated bank filter. Omit for all banks.",
+    ),
     current_user: User = Depends(get_current_user),
 ) -> Optional[MonthlyInsightResponse]:
-    """Insight of the month, or null when the month has no spend. Separate from the overview so the LLM never slows it."""
-    payload = await get_monthly_insight(current_user.id, month)
+    """Rule-based insights for the month, or null when the month has no transactions."""
+    try:
+        bank_list = _normalize_banks_filter(_parse_banks_query(banks))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    payload = await get_monthly_insight(current_user.id, month, bank_list)
     return MonthlyInsightResponse(**payload) if payload else None

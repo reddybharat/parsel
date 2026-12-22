@@ -1,4 +1,5 @@
-"""Insight of the month: facts by SQL, sentence phrased by the LLM, cached per user and month."""
+"""Insights for a month: fixed rules over SQL facts, no AI. Each card says what it is based on and
+links to the ledger rows behind it; a card only shows when its numbers clear the minimums below."""
 
 from __future__ import annotations
 
@@ -6,91 +7,107 @@ import calendar
 import json
 import re
 import uuid
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 
-from chat.agent.llm import ainvoke_with_retry, get_llm
-from common.base import UTCDateTime
-from common.database import get_connection, get_readonly_connection
-from common.logger import get_logger
+from chat.ai_settings import get_ai_settings
+from common.database import get_readonly_connection
+from tracker.category_service import list_categories, merchant_key
 from tracker.constants import (
     INVESTMENTS_CATEGORY,
     SELF_TRANSFER_CATEGORY,
     WALLET_TOP_UP_CATEGORY,
 )
+from tracker.models import Transaction
+from tracker.services import _get_bank_freshness, transaction_text_search
 
-logger = get_logger(__name__)
+MIN_CHANGE_INR = 1000
+MIN_CHANGE_PCT = 20
+MIN_AVG_DIFF_PCT = 15
+MIN_MERCHANT_TXNS = 5
+MIN_WINDOW_DAYS = 7
+HISTORY_MONTHS = 3
+# A trend card needs this many month-on-month rises in a row, each clearing MIN_CHANGE_INR and MIN_CHANGE_PCT.
+STREAK_RISES = 3
+# The "mostly one ₹X payment" note appears when one payment is at least this share of the rise.
+ONE_PAYMENT_SHARE = 0.5
+MAX_INSIGHTS = 5
+# Budget-over cards always rank first, the data-incomplete card second; the rest rank by ₹ effect.
+_BUDGET_RANK = 1e12
+_DATA_RANK = 1e11
 
-INSIGHT_MAX_WORDS = 30
-# Bump when fact selection changes so insights cached under the old rules regenerate.
-INSIGHT_RULES_VERSION = 2
-_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-
-_SPEND_BY_CATEGORY_SQL = """
-SELECT
-  t.category AS category,
-  COALESCE(SUM(CASE WHEN t.transaction_date >= :month_start THEN t.amount ELSE 0 END), 0) AS spend,
-  COALESCE(SUM(CASE WHEN t.transaction_date < :month_start THEN t.amount ELSE 0 END), 0) AS prev_spend,
-  COUNT(*) FILTER (WHERE t.transaction_date >= :month_start) AS txn_count
-FROM transactions t
-WHERE t.user_id = :user_id
+_SPEND_FILTER = """
+  t.user_id = :user_id
   AND t.is_debit = TRUE
-  AND t.category NOT IN (
-    :investments_category, :self_transfer_category, :wallet_top_up_category
-  )
-  AND t.transaction_date >= :prev_month_start
-  AND t.transaction_date < :next_month_start
+  AND t.category NOT IN (:investments_category, :self_transfer_category, :wallet_top_up_category)
+  AND (NOT :filter_banks OR t.bank IN (SELECT value FROM json_each(:banks_json)))
+"""
+
+_SPEND_BY_CATEGORY_SQL = f"""
+SELECT t.category AS category, SUM(t.amount) AS spend, COUNT(*) AS txns, MAX(t.amount) AS largest
+FROM transactions t
+WHERE {_SPEND_FILTER}
+  AND t.transaction_date >= :start AND t.transaction_date <= :end
 GROUP BY t.category
 """
 
-_TOP_DESCRIPTION_SQL = """
+_SPEND_BY_MONTH_SQL = f"""
+SELECT strftime('%Y-%m-01', t.transaction_date) AS month, t.category AS category,
+       SUM(t.amount) AS spend, COUNT(*) AS txns
+FROM transactions t
+WHERE {_SPEND_FILTER}
+  AND t.transaction_date >= :start AND t.transaction_date <= :end
+GROUP BY 1, 2
+"""
+
+_BANK_MONTHS_SQL = """
+SELECT DISTINCT t.bank AS bank, strftime('%Y-%m-01', t.transaction_date) AS month
+FROM transactions t
+WHERE t.user_id = :user_id
+  AND t.bank IS NOT NULL
+  AND (NOT :filter_banks OR t.bank IN (SELECT value FROM json_each(:banks_json)))
+  AND t.transaction_date >= :start AND t.transaction_date <= :end
+"""
+
+_ACTIVE_BANKS_SQL = """
+SELECT ub.bank AS bank FROM user_banks ub WHERE ub.user_id = :user_id AND ub.is_active = 1
+"""
+
+_DESCRIPTIONS_SQL = f"""
 SELECT t.description AS description
 FROM transactions t
-WHERE t.user_id = :user_id
-  AND t.is_debit = TRUE
-  AND t.category = :category
+WHERE {_SPEND_FILTER}
   AND t.description IS NOT NULL
-  AND t.transaction_date >= :month_start
-  AND t.transaction_date < :next_month_start
-GROUP BY t.description
-ORDER BY COUNT(*) DESC, t.description
-LIMIT 1
-"""
-
-_FINGERPRINT_SQL = """
-SELECT
-  COUNT(*) AS txn_count,
-  COUNT(*) FILTER (WHERE t.transaction_date >= :month_start) AS month_txn_count,
-  MAX(t.updated_at) AS last_updated
-FROM transactions t
-WHERE t.user_id = :user_id
-  AND t.transaction_date >= :prev_month_start
-  AND t.transaction_date < :next_month_start
-"""
-
-_CACHED_SQL = """
-SELECT fingerprint, sentence, facts, questions, generated_at
-FROM monthly_insights
-WHERE user_id = :user_id AND month = :month_start
-"""
-
-_UPSERT_SQL = """
-INSERT INTO monthly_insights (user_id, month, fingerprint, sentence, facts, questions, generated_at)
-VALUES (:user_id, :month_start, :fingerprint, :sentence, :facts, :questions, CURRENT_TIMESTAMP)
-ON CONFLICT (user_id, month) DO UPDATE SET
-  fingerprint = EXCLUDED.fingerprint,
-  sentence = EXCLUDED.sentence,
-  facts = EXCLUDED.facts,
-  questions = EXCLUDED.questions,
-  generated_at = EXCLUDED.generated_at
-RETURNING generated_at
+  AND t.transaction_date >= :start AND t.transaction_date <= :end
 """
 
 
-def _month_label(month_start: date) -> str:
-    return f"{calendar.month_name[month_start.month]} {month_start.year}"
+@dataclass
+class Insight:
+    kind: str
+    sentence: str
+    basis: str
+    score: float
+    txn_count: int = 0
+    link: dict[str, str] | None = None
+    action: str = "ledger"
+    question: str | None = None
+    warn: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "sentence": self.sentence,
+            "basis": self.basis,
+            "txn_count": self.txn_count,
+            "link": self.link,
+            "action": self.action,
+            "question": self.question,
+            "warn": self.warn,
+        }
 
 
 def _inr(amount: float) -> str:
@@ -101,241 +118,411 @@ def _inr(amount: float) -> str:
     return f"₹{digits}"
 
 
-def _pct(current: float, previous: float) -> float | None:
-    return None if previous <= 0 else (current - previous) / previous * 100.0
+def _add_months(month_start: date, delta: int) -> date:
+    index = month_start.year * 12 + month_start.month - 1 + delta
+    return date(index // 12, index % 12 + 1, 1)
 
 
-def _json_value(raw: Any) -> Any:
-    return json.loads(raw) if isinstance(raw, str) else raw
+def _month_end(month_start: date) -> date:
+    return month_start.replace(day=calendar.monthrange(month_start.year, month_start.month)[1])
 
 
-def pick_insight_facts(rows: list[dict[str, Any]], month_start: date) -> dict[str, Any] | None:
-    """Facts for the category with the largest absolute change among those spent on this month;
-    None when the month has no spend."""
-    total = sum(row["spend"] for row in rows)
-    if total <= 0:
-        return None
-    total_prev = sum(row["prev_spend"] for row in rows)
-    spent_this_month = [row for row in rows if row["txn_count"] > 0]
-    top = max(spent_this_month, key=lambda row: (abs(row["spend"] - row["prev_spend"]), row["spend"]))
-    prev_start = (month_start - timedelta(days=1)).replace(day=1)
-    month_end = date(month_start.year, month_start.month, calendar.monthrange(month_start.year, month_start.month)[1])
-    return {
-        "category": top["category"],
-        "spend": top["spend"],
-        "prev_spend": top["prev_spend"],
-        "delta_pct": _pct(top["spend"], top["prev_spend"]),
-        "txn_count": top["txn_count"],
-        "top_description": None,
-        "total_spend": total,
-        "total_prev_spend": total_prev,
-        "total_delta_pct": _pct(total, total_prev),
-        "month_label": _month_label(month_start),
-        "prev_month_label": _month_label(prev_start),
-        "month_start": month_start.isoformat(),
-        "month_end": month_end.isoformat(),
-    }
+def _mon(month_start: date) -> str:
+    return calendar.month_abbr[month_start.month]
 
 
-def _change_phrase(delta_pct: float | None) -> str:
-    if delta_pct is None:
-        return "no spend last month"
-    return f"{'up' if delta_pct >= 0 else 'down'} {abs(round(delta_pct))}%"
+def _month_year(month_start: date) -> str:
+    return f"{calendar.month_name[month_start.month]} {month_start.year}"
 
 
-def facts_text(facts: dict[str, Any]) -> str:
-    """Plain-text facts: the only source the LLM may draw numbers from."""
-    category, month, prev = facts["category"], facts["month_label"], facts["prev_month_label"]
-    lines = [
-        f"Month: {month} (compared with {prev})",
-        f"Category with the biggest change: {category}",
-        f"{category} spend in {month}: {_inr(facts['spend'])} across {facts['txn_count']} transactions",
-        f"{category} spend in {prev}: {_inr(facts['prev_spend'])}",
-        f"{category} change: {_change_phrase(facts['delta_pct'])}",
-        f"Total spend in {month}: {_inr(facts['total_spend'])}, "
-        f"{_change_phrase(facts['total_delta_pct'])} versus {prev}",
-    ]
-    if facts.get("top_description"):
-        lines.append(f"Most frequent {category} description: {facts['top_description']}")
-    return "\n".join(lines)
+def _day_mon(day: date) -> str:
+    return f"{day.day} {_mon(day)}"
 
 
-def template_sentence(facts: dict[str, Any]) -> str:
-    if facts["delta_pct"] is None:
-        change = f"with no spend in {facts['prev_month_label']}"
-    else:
-        change = f"{_change_phrase(facts['delta_pct'])} from {_inr(facts['prev_spend'])} in {facts['prev_month_label']}"
-    return f"{facts['category']} spending was {_inr(facts['spend'])} in {facts['month_label']}, {change}."
+def _txns(count: int) -> str:
+    return f"{count} transaction" if count == 1 else f"{count} transactions"
 
 
-def _numbers(value: str) -> set[str]:
-    return {match.replace(",", "").rstrip(".") for match in _NUMBER.findall(value)}
+def _pct(current: float, previous: float) -> float:
+    return (current - previous) / previous * 100.0
 
 
-def numbers_are_grounded(sentence: str, facts: dict[str, Any]) -> bool:
-    """True when the sentence is non-empty and every number in it appears in the facts."""
-    return bool(sentence.strip()) and _numbers(sentence) <= _numbers(facts_text(facts))
+@dataclass
+class _Month:
+    """Everything the rules need for one month and bank selection."""
 
+    user_id: uuid.UUID
+    banks: list[str] | None
+    month_start: date
+    month_end: date
+    prev_start: date
+    today: date
+    window_end: date
+    prev_end: date
+    data_through: date | None
+    stale_banks: list[tuple[str, date]]
+    history_complete: bool
 
-def build_questions(facts: dict[str, Any]) -> list[str]:
-    category, month = facts["category"], facts["month_label"]
-    if facts["delta_pct"] is None:
-        first = f"What did I spend on {category} in {month}?"
-    else:
-        first = f"Why was {category} {'up' if facts['delta_pct'] >= 0 else 'down'} in {month}?"
-    return [
-        first,
-        f"What were my biggest {category} transactions in {month}?",
-        f"How much did I spend on weekends in {month}?",
-    ]
+    @property
+    def full_window(self) -> bool:
+        return self.window_end == self.month_end
 
+    @property
+    def comparable(self) -> bool:
+        return (self.window_end - self.month_start).days + 1 >= MIN_WINDOW_DAYS
 
-async def _phrase(facts: dict[str, Any], user_id: uuid.UUID) -> str:
-    prompt = (
-        f"Write exactly one sentence of at most {INSIGHT_MAX_WORDS} words about this month's spending. "
-        "Use only the facts below, copy numbers exactly as written, and give no advice.\n\n"
-        f"{facts_text(facts)}"
-    )
-    try:
-        response = await ainvoke_with_retry(get_llm(), prompt)
-        sentence = " ".join(str(getattr(response, "content", "")).split()).strip('"')
-        if numbers_are_grounded(sentence, facts):
-            return sentence
-        logger.warning("Insight sentence had ungrounded numbers; using template (user=%s, month=%s)", user_id, facts["month_start"])
-    except Exception:  # noqa: BLE001 - any LLM failure falls back to the template
-        logger.warning("Insight LLM failed; using template (user=%s, month=%s)", user_id, facts["month_start"], exc_info=True)
-    return template_sentence(facts)
+    @property
+    def month_over(self) -> bool:
+        return self.month_end < self.today
 
+    @property
+    def banks_label(self) -> str:
+        return ", ".join(self.banks) if self.banks else "All banks"
 
-def _bounds(month_start: date) -> dict[str, date]:
-    return {
-        "month_start": month_start,
-        "prev_month_start": (month_start - timedelta(days=1)).replace(day=1),
-        "next_month_start": (month_start + timedelta(days=32)).replace(day=1),
-    }
+    @property
+    def link_bank(self) -> dict[str, str]:
+        # shortcut: the ledger filters one bank at a time, so a multi-bank selection links without a bank
+        # (counts can then include other banks' rows); give the ledger a multi-bank filter if that matters.
+        return {"bank": self.banks[0]} if self.banks and len(self.banks) == 1 else {}
 
-
-def _params(user_id: uuid.UUID, bounds: dict[str, date]) -> dict[str, Any]:
-    return {"user_id": user_id, **bounds}
-
-
-async def _load_fingerprint(user_id: uuid.UUID, bounds: dict[str, date]) -> tuple[str, int]:
-    """(fingerprint, transactions in the focus month)."""
-    async with get_readonly_connection() as session:
-        row = (
-            await session.execute(
-                text(_FINGERPRINT_SQL).columns(last_updated=UTCDateTime), _params(user_id, bounds)
-            )
-        ).mappings().first() or {}
-    last_updated = row.get("last_updated")
-    fingerprint = (
-        f"v{INSIGHT_RULES_VERSION}:{row.get('txn_count') or 0}:{last_updated.isoformat() if last_updated else ''}"
-    )
-    return fingerprint, int(row.get("month_txn_count") or 0)
-
-
-async def _load_cached(user_id: uuid.UUID, month_start: date) -> dict[str, Any] | None:
-    async with get_readonly_connection() as session:
-        row = (
-            await session.execute(
-                text(_CACHED_SQL).columns(generated_at=UTCDateTime), {"user_id": user_id, "month_start": month_start}
-            )
-        ).mappings().first()
-    return dict(row) if row else None
-
-
-async def _load_spend_rows(user_id: uuid.UUID, bounds: dict[str, date]) -> list[dict[str, Any]]:
-    params = {
-        **_params(user_id, bounds),
-        "investments_category": INVESTMENTS_CATEGORY,
-        "self_transfer_category": SELF_TRANSFER_CATEGORY,
-        "wallet_top_up_category": WALLET_TOP_UP_CATEGORY,
-    }
-    async with get_readonly_connection() as session:
-        rows = (await session.execute(text(_SPEND_BY_CATEGORY_SQL), params)).mappings().all()
-    return [
-        {
-            "category": str(row["category"]),
-            "spend": float(row["spend"] or 0),
-            "prev_spend": float(row["prev_spend"] or 0),
-            "txn_count": int(row["txn_count"] or 0),
+    def params(self, start: date, end: date) -> dict[str, Any]:
+        return {
+            "user_id": self.user_id,
+            "start": start,
+            "end": end,
+            "filter_banks": self.banks is not None,
+            "banks_json": json.dumps(self.banks or []),
+            "investments_category": INVESTMENTS_CATEGORY,
+            "self_transfer_category": SELF_TRANSFER_CATEGORY,
+            "wallet_top_up_category": WALLET_TOP_UP_CATEGORY,
         }
-        for row in rows
+
+    def window_label(self) -> str:
+        if self.full_window:
+            return f"{_mon(self.month_start)} vs {_mon(self.prev_start)}"
+        return f"1–{_day_mon(self.window_end)} vs 1–{_day_mon(self.prev_end)}"
+
+
+async def _rows(sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    async with get_readonly_connection() as session:
+        return [dict(row) for row in (await session.execute(text(sql), params)).mappings().all()]
+
+
+async def _load_month(user_id: uuid.UUID, month_start: date, banks: list[str] | None, today: date) -> _Month:
+    month_end = _month_end(month_start)
+    prev_start = _add_months(month_start, -1)
+    history_start = _add_months(month_start, -HISTORY_MONTHS)
+    probe = _Month(user_id, banks, month_start, month_end, prev_start, today, month_end, month_end, None, [], False)
+    bank_months = await _rows(_BANK_MONTHS_SQL, probe.params(history_start, month_end))
+    months_by_bank: dict[str, set[str]] = {}
+    for row in bank_months:
+        months_by_bank.setdefault(str(row["bank"]), set()).add(str(row["month"]))
+
+    # Active banks that had activity last month must have data up to the comparison day, or the comparison
+    # is unfair. A bank switched off in Settings never holds comparisons back.
+    active = {str(row["bank"]) for row in await _rows(_ACTIVE_BANKS_SQL, {"user_id": user_id})}
+    months_by_bank = {bank: months for bank, months in months_by_bank.items() if bank in active}
+    included = [bank for bank, months in months_by_bank.items() if prev_start.isoformat() in months]
+    if not included:
+        included = [bank for bank, months in months_by_bank.items() if month_start.isoformat() in months]
+    last_dates = {
+        row["bank"]: row["last_transaction_date"]
+        for row in await _get_bank_freshness(user_id=user_id)
+        if row["last_transaction_date"] is not None
+    }
+    included_last = {bank: date.fromisoformat(str(last_dates[bank])) for bank in included if bank in last_dates}
+    data_through = min(included_last.values()) if included_last else None
+
+    limit = min(month_end, today)
+    window_end = min(limit, data_through) if data_through else limit
+    stale = sorted(
+        ((bank, last) for bank, last in included_last.items() if last < limit),
+        key=lambda item: (item[1], item[0]),
+    )
+    prev_month_end = _month_end(prev_start)
+    if window_end >= month_end:
+        window_end, prev_end = month_end, prev_month_end
+    else:
+        prev_end = min(prev_start.replace(day=min(window_end.day, prev_month_end.day)), prev_month_end)
+
+    history = [_add_months(month_start, -k).isoformat() for k in range(1, HISTORY_MONTHS + 1)]
+    history_complete = bool(included) and all(
+        all(month in months_by_bank.get(bank, set()) for month in history) for bank in included
+    )
+    return _Month(
+        user_id, banks, month_start, month_end, prev_start, today, window_end, prev_end,
+        data_through, stale, history_complete,
+    )
+
+
+def _ask(m: _Month, template: str, **values: str) -> str:
+    return template.format(month=_month_year(m.month_start), **values)
+
+
+async def _category_change(m: _Month) -> list[Insight]:
+    if not m.comparable:
+        return []
+    current = {r["category"]: r for r in await _rows(_SPEND_BY_CATEGORY_SQL, m.params(m.month_start, m.window_end))}
+    previous = {r["category"]: r for r in await _rows(_SPEND_BY_CATEGORY_SQL, m.params(m.prev_start, m.prev_end))}
+    best: tuple[float, str] | None = None
+    for category, row in current.items():
+        spend = float(row["spend"] or 0)
+        prev = float(previous.get(category, {}).get("spend") or 0)
+        delta = spend - prev
+        if abs(delta) < MIN_CHANGE_INR or (prev > 0 and abs(_pct(spend, prev)) < MIN_CHANGE_PCT):
+            continue
+        if best is None or abs(delta) > best[0]:
+            best = (abs(delta), category)
+    if best is None:
+        return []
+
+    category = best[1]
+    row = current[category]
+    spend = float(row["spend"] or 0)
+    prev = float(previous.get(category, {}).get("spend") or 0)
+    cur_label = f"in {_mon(m.month_start)}" if m.full_window else f"by {_day_mon(m.window_end)}"
+    prev_label = f"in {_mon(m.prev_start)}" if m.full_window else f"by {_day_mon(m.prev_end)}"
+    if prev <= 0:
+        sentence = f"{category} {_inr(spend)} {cur_label}, with no {category} spend {prev_label}."
+    else:
+        change = _pct(spend, prev)
+        direction = "up" if change >= 0 else "down"
+        sentence = f"{category} {_inr(spend)} {cur_label}, {direction} {abs(round(change))}% from {_inr(prev)} {prev_label}"
+        largest = float(row["largest"] or 0)
+        if row["txns"] > 1 and spend > prev and largest >= ONE_PAYMENT_SHARE * (spend - prev):
+            sentence += f", mostly one {_inr(largest)} payment"
+        sentence += "."
+    basis = f"{m.banks_label} · {_txns(row['txns'])} · {m.window_label()}"
+    if m.stale_banks and not m.full_window:
+        basis += f" · {m.stale_banks[0][0]} data ends {_day_mon(m.stale_banks[0][1])}"
+    return [
+        Insight(
+            kind="Change",
+            sentence=sentence,
+            basis=basis,
+            score=best[0],
+            txn_count=int(row["txns"]),
+            link={"category": category, "start": m.month_start.isoformat(), "end": m.window_end.isoformat(),
+                  "direction": "debit", **m.link_bank},
+            question=_ask(m, "What were my biggest {category} transactions in {month}?", category=category),
+        )
     ]
 
 
-async def _load_top_description(user_id: uuid.UUID, bounds: dict[str, date], category: str) -> str | None:
-    async with get_readonly_connection() as session:
-        row = (
-            await session.execute(
-                text(_TOP_DESCRIPTION_SQL),
-                {**_params(user_id, bounds), "category": category},
+async def _budget_over(m: _Month) -> list[Insight]:
+    if m.banks is not None:
+        return []
+    limits = {c.name: float(c.monthly_limit) for c in await list_categories(m.user_id) if c.monthly_limit}
+    if not limits:
+        return []
+    rows = await _rows(_SPEND_BY_CATEGORY_SQL, m.params(m.month_start, m.month_end))
+    so_far = "" if m.month_over and not m.stale_banks else " so far"
+    cards = []
+    for row in rows:
+        limit = limits.get(row["category"])
+        spend = float(row["spend"] or 0)
+        if not limit or spend <= limit:
+            continue
+        category = row["category"]
+        cards.append(
+            Insight(
+                kind="Budget",
+                warn=True,
+                sentence=f"{category} is {_inr(spend - limit)} over its {_inr(limit)} budget{so_far}.",
+                basis=f"All banks · {_txns(row['txns'])} · 1–{_day_mon(min(m.today, m.month_end))}",
+                score=_BUDGET_RANK + spend - limit,
+                txn_count=int(row["txns"]),
+                link={"category": category, "start": m.month_start.isoformat(), "end": m.month_end.isoformat(),
+                      "direction": "debit"},
+                question=_ask(m, "What were my biggest {category} transactions in {month}?", category=category),
             )
-        ).mappings().first()
-    return str(row["description"]) if row else None
-
-
-async def _store(
-    user_id: uuid.UUID,
-    month_start: date,
-    fingerprint: str,
-    sentence: str,
-    facts: dict[str, Any],
-    questions: list[str],
-) -> datetime:
-    async with get_connection() as session:
-        generated_at = (
-            await session.execute(
-                text(_UPSERT_SQL).columns(generated_at=UTCDateTime),
-                {
-                    "user_id": user_id,
-                    "month_start": month_start,
-                    "fingerprint": fingerprint,
-                    "sentence": sentence,
-                    "facts": json.dumps(facts),
-                    "questions": json.dumps(questions),
-                },
-            )
-        ).scalar_one()
-    return generated_at
-
-
-def _response(
-    sentence: str, facts: dict[str, Any], questions: list[str], generated_at: datetime
-) -> dict[str, Any]:
-    return {
-        "sentence": sentence,
-        "facts": facts,
-        "questions": questions,
-        "generated_at": generated_at,
-    }
-
-
-async def get_monthly_insight(user_id: uuid.UUID, month: str) -> dict[str, Any] | None:
-    """Insight for a "YYYY-MM" month, or None when the month has no spend."""
-    month_start = date.fromisoformat(f"{month}-01")
-    bounds = _bounds(month_start)
-
-    fingerprint, month_txn_count = await _load_fingerprint(user_id, bounds)
-    if month_txn_count == 0:
-        return None
-
-    cached = await _load_cached(user_id, month_start)
-    if cached and cached["fingerprint"] == fingerprint:
-        return _response(
-            cached["sentence"],
-            _json_value(cached["facts"]),
-            _json_value(cached["questions"]),
-            cached["generated_at"],
         )
+    return cards
 
-    rows = await _load_spend_rows(user_id, bounds)
-    facts = pick_insight_facts(rows, month_start)
-    if facts is None:
+
+async def _history(m: _Month) -> dict[str, dict[str, tuple[float, int]]]:
+    """month iso -> category -> (spend, txns) for the focus month and the HISTORY_MONTHS before it."""
+    rows = await _rows(_SPEND_BY_MONTH_SQL, m.params(_add_months(m.month_start, -HISTORY_MONTHS), m.month_end))
+    by_month: dict[str, dict[str, tuple[float, int]]] = {}
+    for row in rows:
+        by_month.setdefault(str(row["month"]), {})[row["category"]] = (float(row["spend"] or 0), int(row["txns"]))
+    return by_month
+
+
+def _months_back(m: _Month) -> list[date]:
+    return [_add_months(m.month_start, -k) for k in range(HISTORY_MONTHS, -1, -1)]
+
+
+def _vs_average(m: _Month, by_month: dict[str, dict[str, tuple[float, int]]]) -> list[Insight]:
+    months = _months_back(m)
+    totals = [sum(spend for spend, _ in by_month.get(month.isoformat(), {}).values()) for month in months]
+    *past, current = totals
+    average = sum(past) / len(past)
+    if average <= 0 or current <= 0:
+        return []
+    change = _pct(current, average)
+    if abs(change) < MIN_AVG_DIFF_PCT:
+        return []
+    txns = sum(n for _, n in by_month.get(m.month_start.isoformat(), {}).values())
+    span = f"{_mon(months[0])}–{_mon(months[-2])}"
+    direction = "above" if change > 0 else "below"
+    return [
+        Insight(
+            kind="vs average",
+            sentence=f"{_inr(current)} spent in {_mon(m.month_start)}, {abs(round(change))}% {direction} "
+            f"your {span} average of {_inr(average)}.",
+            basis=f"{m.banks_label} · {_txns(txns)} in {_mon(m.month_start)} · "
+            "spending leaves out investments and transfers",
+            score=abs(current - average),
+            txn_count=txns,
+            link={"start": m.month_start.isoformat(), "end": m.month_end.isoformat(), "direction": "debit",
+                  **m.link_bank},
+            question=_ask(m, "Which categories changed most in {month}?"),
+        )
+    ]
+
+
+def _trend(m: _Month, by_month: dict[str, dict[str, tuple[float, int]]]) -> list[Insight]:
+    months = _months_back(m)[-(STREAK_RISES + 1):]
+    best: tuple[float, str, list[float], int] | None = None
+    categories = by_month.get(m.month_start.isoformat(), {})
+    for category in categories:
+        series = [by_month.get(month.isoformat(), {}).get(category, (0.0, 0)) for month in months]
+        spends = [spend for spend, _ in series]
+        rises = zip(spends, spends[1:])
+        if not all(prev > 0 and cur - prev >= MIN_CHANGE_INR and _pct(cur, prev) >= MIN_CHANGE_PCT for prev, cur in rises):
+            continue
+        rise = spends[-1] - spends[0]
+        if best is None or rise > best[0]:
+            best = (rise, category, spends, sum(n for _, n in series))
+    if best is None:
+        return []
+    rise, category, spends, txns = best
+    return [
+        Insight(
+            kind="Trend",
+            sentence=f"{category} rose {STREAK_RISES} months in a row: {' → '.join(_inr(s) for s in spends)}.",
+            basis=f"{m.banks_label} · {_txns(txns)} · {_mon(months[0])}–{_mon(months[-1])} · "
+            f"each rise at least {_inr(MIN_CHANGE_INR)} and {MIN_CHANGE_PCT}%",
+            score=rise,
+            txn_count=txns,
+            link={"category": category, "start": months[0].isoformat(), "end": m.month_end.isoformat(),
+                  "direction": "debit", **m.link_bank},
+            question=_ask(m, "What drove {category} up from {start} to {month}?", category=category,
+                          start=_month_year(months[0])),
+        )
+    ]
+
+
+async def _top_merchant(m: _Month) -> list[Insight]:
+    rows = await _rows(_DESCRIPTIONS_SQL, m.params(m.month_start, m.month_end))
+    counts: dict[str, int] = {}
+    for row in rows:
+        tokens = merchant_key(str(row["description"])).split()
+        if tokens:
+            counts[tokens[0]] = counts.get(tokens[0], 0) + 1
+    if not counts:
+        return []
+    term = max(counts, key=lambda token: (counts[token], token))
+    if counts[term] < MIN_MERCHANT_TXNS:
+        return []
+
+    # Counted with the ledger's own search so the See them link shows exactly these rows.
+    stmt = select(func.count(), func.coalesce(func.sum(Transaction.amount), 0)).where(
+        Transaction.user_id == m.user_id,
+        Transaction.is_debit.is_(True),
+        Transaction.transaction_date >= m.month_start,
+        Transaction.transaction_date <= m.month_end,
+        transaction_text_search(term),
+    )
+    if m.link_bank:
+        stmt = stmt.where(Transaction.bank == m.link_bank["bank"])
+    elif m.banks:
+        stmt = stmt.where(Transaction.bank.in_(m.banks))
+    async with get_readonly_connection() as session:
+        txns, total = (await session.execute(stmt)).one()
+    if txns < MIN_MERCHANT_TXNS:
+        return []
+    name = term.title()
+    when = f"in {_mon(m.month_start)}" if m.month_over else f"so far in {_mon(m.month_start)}"
+    return [
+        Insight(
+            kind="Merchant",
+            sentence=f"{txns} {name} transactions {when}, {_inr(float(total))} in total.",
+            basis=f"{m.banks_label} · {_txns(txns)} · search “{term}” · 1–{_day_mon(m.month_end)}",
+            score=float(total),
+            txn_count=int(txns),
+            link={"q": term, "start": m.month_start.isoformat(), "end": m.month_end.isoformat(),
+                  "direction": "debit", **m.link_bank},
+            question=_ask(m, "How much did I spend at {name} each month in {year}?", name=name,
+                          year=str(m.month_start.year)),
+        )
+    ]
+
+
+def _data_incomplete(m: _Month) -> list[Insight]:
+    # Only the banks whose data stops too early for even a MIN_WINDOW_DAYS comparison.
+    cutoff = m.month_start + timedelta(days=MIN_WINDOW_DAYS - 1)
+    blocking = [(bank, last) for bank, last in m.stale_banks if last < cutoff]
+    if m.comparable or not blocking:
+        return []
+    names = [bank for bank, _ in blocking]
+    ends = blocking[0][1]
+    month_name = calendar.month_name[m.month_start.month]
+    prev_name = calendar.month_name[m.prev_start.month]
+    if len(names) == 1:
+        sentence = (f"{names[0]} data ends {_day_mon(ends)}. Import its {month_name} statement to compare "
+                    f"{month_name} with {prev_name}.")
+    else:
+        sentence = (f"{', '.join(names)} data ends {_day_mon(ends)}. Import their {month_name} statements to "
+                    f"compare {month_name} with {prev_name}.")
+    return [
+        Insight(
+            kind="Data",
+            sentence=sentence,
+            basis=" · ".join(f"{bank} to {_day_mon(last)}" for bank, last in sorted(m.stale_banks, key=lambda b: b[0])),
+            score=_DATA_RANK,
+            action="import",
+        )
+    ]
+
+
+async def _has_transactions(m: _Month) -> bool:
+    sql = """
+    SELECT 1 FROM transactions t
+    WHERE t.user_id = :user_id
+      AND (NOT :filter_banks OR t.bank IN (SELECT value FROM json_each(:banks_json)))
+      AND t.transaction_date >= :start AND t.transaction_date <= :end
+    LIMIT 1
+    """
+    return bool(await _rows(sql, m.params(m.month_start, m.month_end)))
+
+
+async def get_monthly_insight(
+    user_id: uuid.UUID,
+    month: str,
+    banks: list[str] | None = None,
+    today: date | None = None,
+) -> dict[str, Any] | None:
+    """Insights for a "YYYY-MM" month and bank selection, or None when the month has no transactions."""
+    m = await _load_month(user_id, date.fromisoformat(f"{month}-01"), banks, today or date.today())
+    if not await _has_transactions(m):
         return None
-    facts["top_description"] = await _load_top_description(user_id, bounds, facts["category"])
 
-    sentence = await _phrase(facts, user_id)
-    questions = build_questions(facts)
-    generated_at = await _store(user_id, month_start, fingerprint, sentence, facts, questions)
-    return _response(sentence, facts, questions, generated_at)
+    cards = [
+        *await _budget_over(m),
+        *_data_incomplete(m),
+        *await _category_change(m),
+        *await _top_merchant(m),
+    ]
+    if m.month_over and m.full_window and m.history_complete:
+        by_month = await _history(m)
+        cards += [*_vs_average(m, by_month), *_trend(m, by_month)]
+
+    cards.sort(key=lambda card: card.score, reverse=True)
+    cards = cards[:MAX_INSIGHTS]
+    ai_on = (await get_ai_settings(user_id)).enabled
+    if not ai_on:
+        for card in cards:
+            card.question = None
+    return {"insights": [card.to_dict() for card in cards]}

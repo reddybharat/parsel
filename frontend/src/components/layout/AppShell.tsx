@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ChevronsUpDown, LogOut, Menu, X } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, LogOut, Menu, X } from "lucide-react";
 
 import { ParselMark } from "@/components/brand/ParselMark";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -66,23 +66,32 @@ function SettingsIcon(): JSX.Element {
 const NAV_ITEMS: ShellNavItem[] = [
   { to: "/overview", label: "Home", icon: <HomeIcon /> },
   { to: "/ledger/search", label: "Ledger", icon: <LedgerIcon /> },
-  { to: "/ledger/add", label: "Import Data", icon: <ImportIcon /> },
+  { to: "/ledger/add", label: "Import", icon: <ImportIcon /> },
   {
     to: "/chat",
-    label: "Parsel AI",
+    label: "Ask Parsel",
     icon: <ParselMark fit="fitted" strokeWidth={1.25} className="h-[13px] w-[15px]" />,
   },
 ];
+
+const SETTINGS_ITEM: ShellNavItem = { to: "/settings", label: "Settings", icon: <SettingsIcon /> };
+const TAB_ITEMS: ShellNavItem[] = [...NAV_ITEMS, SETTINGS_ITEM];
+
+function prefetchOnHover(to: string): (() => void) | undefined {
+  return to === "/overview" ? () => void prefetchDashboardOverview() : undefined;
+}
 
 function NavUser({
   side,
   open,
   onOpenChange,
 }: {
-  side: "top" | "right";
+  side: "top" | "bottom";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
+  // The top bar shows just the avatar; the drawer keeps the full name card.
+  const compact = side === "bottom";
   const { username, email, firstName, lastName, logout } = useAuth();
   const navigate = useNavigate();
   const primaryLabel = firstName?.trim() || username || email || "Signed in";
@@ -98,28 +107,44 @@ function NavUser({
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Account menu, ${primaryLabel}`}
-          className="press flex w-full items-center gap-2.5 rounded-none border border-parsel-border bg-parsel-soft p-2.5 text-left [--press:0.98] hover:bg-parsel-surface focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary"
-        >
-          <Avatar className="h-8 w-8 rounded-none" aria-hidden>
-            <AvatarFallback className="rounded-none bg-parsel-avatar-bg text-xs font-semibold text-parsel-secondary">
-              {initials}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium leading-tight" title={primaryLabel}>
-              {primaryLabel}
-            </p>
-            {secondaryLabel ? (
-              <p className="truncate text-xs leading-tight text-parsel-muted" title={secondaryLabel}>
-                {secondaryLabel}
+        {compact ? (
+          <button
+            type="button"
+            aria-label={`Account menu, ${primaryLabel}`}
+            title={primaryLabel}
+            className="press flex items-center gap-1.5 rounded-none p-0.5 [--press:0.96] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary"
+          >
+            <Avatar className="h-[30px] w-[30px] rounded-none border border-parsel-border" aria-hidden>
+              <AvatarFallback className="rounded-none bg-parsel-avatar-bg text-[11px] font-semibold text-parsel-secondary">
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            <ChevronDown className="size-3.5 text-parsel-muted" aria-hidden />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label={`Account menu, ${primaryLabel}`}
+            className="press flex w-full items-center gap-2.5 rounded-none border border-parsel-border bg-parsel-soft p-2.5 text-left [--press:0.98] hover:bg-parsel-surface focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-parsel-primary"
+          >
+            <Avatar className="h-8 w-8 rounded-none" aria-hidden>
+              <AvatarFallback className="rounded-none bg-parsel-avatar-bg text-xs font-semibold text-parsel-secondary">
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium leading-tight" title={primaryLabel}>
+                {primaryLabel}
               </p>
-            ) : null}
-          </div>
-          <ChevronsUpDown className="size-4 shrink-0 text-parsel-muted" aria-hidden />
-        </button>
+              {secondaryLabel ? (
+                <p className="truncate text-xs leading-tight text-parsel-muted" title={secondaryLabel}>
+                  {secondaryLabel}
+                </p>
+              ) : null}
+            </div>
+            <ChevronsUpDown className="size-4 shrink-0 text-parsel-muted" aria-hidden />
+          </button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         side={side}
@@ -153,16 +178,19 @@ function NavUser({
   );
 }
 
-// min-h-11 gives 44px tap targets in the phone menu; the desktop rail keeps its compact rows.
+// Drawer links (phones): min-h-11 gives 44px tap targets.
 // The active fill is the sliding indicator in ShellNav, so the link itself stays transparent.
 function navLinkClass({ isActive }: { isActive: boolean }): string {
-  return `press relative z-10 flex min-h-11 items-center gap-2.5 rounded-none px-2.5 py-2 text-sm font-medium [--press:0.98] md:min-h-0 ${
+  return `press relative z-10 flex min-h-11 items-center gap-2.5 rounded-none px-2.5 py-2 text-sm font-medium [--press:0.98] ${
     isActive ? "text-parsel-nav-active-text" : "text-parsel-muted hover:bg-parsel-soft hover:text-parsel-text"
   }`;
 }
 
-/** One ink block slides to the active link (240ms), so the rail reads as a single indicator moving. */
-function useNavIndicator(pathname: string) {
+/**
+ * One indicator slides to the active link (240ms), so the nav reads as a single marker moving:
+ * an ink block down the drawer list (y) or an underline along the top-bar tabs (x).
+ */
+function useNavIndicator(pathname: string, axis: "x" | "y") {
   const containerRef = useRef<HTMLDivElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const placedRef = useRef(false);
@@ -177,28 +205,67 @@ function useNavIndicator(pathname: string) {
       if (!active) return;
       // The first placement jumps there; later route changes slide.
       indicator.style.transition = placedRef.current ? "" : "none";
-      indicator.style.transform = `translateY(${active.offsetTop}px)`;
-      indicator.style.height = `${active.offsetHeight}px`;
+      if (axis === "x") {
+        indicator.style.transform = `translateX(${active.offsetLeft}px)`;
+        indicator.style.width = `${active.offsetWidth}px`;
+      } else {
+        indicator.style.transform = `translateY(${active.offsetTop}px)`;
+        indicator.style.height = `${active.offsetHeight}px`;
+      }
       placedRef.current = true;
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [pathname]);
+  }, [pathname, axis]);
 
   return { containerRef, indicatorRef };
 }
 
+const INDICATOR_MOTION =
+  "opacity-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none";
+
+function TopTabs(): JSX.Element {
+  const { pathname } = useLocation();
+  const { containerRef, indicatorRef } = useNavIndicator(pathname, "x");
+  return (
+    <div ref={containerRef} className="relative hidden h-full md:block">
+      <nav aria-label="Main" className="flex h-full gap-1">
+        {TAB_ITEMS.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            onMouseEnter={prefetchOnHover(item.to)}
+            className={({ isActive }) =>
+              cn(
+                "flex h-full items-center px-3 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-parsel-primary",
+                isActive ? "text-parsel-text" : "text-parsel-muted hover:text-parsel-text",
+              )
+            }
+          >
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+      <span
+        ref={indicatorRef}
+        aria-hidden="true"
+        className={cn("absolute bottom-0 left-0 h-0.5 bg-parsel-text", INDICATOR_MOTION)}
+      />
+    </div>
+  );
+}
+
 function ShellNav({ onNavigate, account }: { onNavigate?: () => void; account: React.ReactNode }): JSX.Element {
   const { pathname } = useLocation();
-  const { containerRef, indicatorRef } = useNavIndicator(pathname);
+  const { containerRef, indicatorRef } = useNavIndicator(pathname, "y");
   return (
     <div ref={containerRef} className="relative flex min-h-0 w-full flex-1 flex-col">
       <span
         ref={indicatorRef}
         aria-hidden="true"
-        className="absolute inset-x-0 top-0 bg-parsel-nav-active-bg opacity-0 transition-transform duration-[240ms] ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none"
+        className={cn("absolute inset-x-0 top-0 bg-parsel-nav-active-bg", INDICATOR_MOTION)}
       />
       <nav aria-label="Main" className="space-y-0.5">
         {NAV_ITEMS.map((item) => (
@@ -206,7 +273,7 @@ function ShellNav({ onNavigate, account }: { onNavigate?: () => void; account: R
             key={item.to}
             to={item.to}
             onClick={onNavigate}
-            onMouseEnter={item.to === "/overview" ? () => void prefetchDashboardOverview() : undefined}
+            onMouseEnter={prefetchOnHover(item.to)}
             className={navLinkClass}
           >
             {item.icon}
@@ -215,9 +282,9 @@ function ShellNav({ onNavigate, account }: { onNavigate?: () => void; account: R
         ))}
       </nav>
       <div className="mt-auto">
-        <NavLink to="/settings" onClick={onNavigate} className={navLinkClass}>
-          <SettingsIcon />
-          <span>Settings</span>
+        <NavLink to={SETTINGS_ITEM.to} onClick={onNavigate} className={navLinkClass}>
+          {SETTINGS_ITEM.icon}
+          <span>{SETTINGS_ITEM.label}</span>
         </NavLink>
         <div className="mt-3 border-t border-parsel-border pt-3">
           {account}
@@ -236,15 +303,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex h-dvh w-full flex-col bg-parsel-bg text-parsel-text">
-      <header className="flex w-full shrink-0 items-center justify-between gap-3 border-b border-parsel-border px-4 py-2">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[0.08em] uppercase text-parsel-primary md:text-[28px]">
-            Parsel
-          </h1>
-          <p className="hidden text-xs text-parsel-muted md:block">Your personal finance tracker</p>
+      <header className="flex h-[52px] w-full shrink-0 items-center gap-7 border-b border-parsel-border bg-parsel-surface px-4">
+        <div className="flex items-center gap-2 text-[17px] font-bold uppercase tracking-[0.08em] text-parsel-primary">
+          <ParselMark className="h-[22px] w-[22px]" />
+          <span>Parsel</span>
         </div>
-        <div className="flex items-center gap-3">
+        <TopTabs />
+        <div className="ml-auto flex items-center gap-3.5">
           <ThemeToggle />
+          <div className="hidden md:block">
+            <NavUser side="bottom" />
+          </div>
           <Drawer open={menuOpen} onOpenChange={setMenuOpen}>
             <DrawerTrigger asChild>
               <Button variant="outline" size="icon" className="h-11 w-11 md:hidden" aria-label="Open menu" aria-expanded={menuOpen}>
@@ -279,23 +348,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Drawer>
         </div>
       </header>
-      <div className="flex min-h-0 w-full flex-1">
-        <aside className="hidden w-[220px] shrink-0 border-r border-parsel-border bg-parsel-surface md:flex">
-          <div className="flex min-h-0 w-full flex-col px-3 py-3">
-            <ShellNav account={<NavUser side="right" />} />
-          </div>
-        </aside>
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-parsel-canvas">
-          <div
-            className={cn(
-              "flex h-full w-full min-h-0 flex-col overflow-hidden",
-              flushMain ? "p-0" : "px-4 py-3",
-            )}
-          >
-            {children}
-          </div>
-        </main>
-      </div>
+      <main className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-parsel-canvas">
+        <div
+          className={cn(
+            "flex h-full w-full min-h-0 flex-col overflow-hidden",
+            flushMain ? "p-0" : "px-4 py-3",
+          )}
+        >
+          {children}
+        </div>
+      </main>
     </div>
   );
 }

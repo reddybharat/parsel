@@ -40,3 +40,8 @@ class ChatExitRequest(BaseModel):
     @classmethod
     def thread_id_non_empty(cls, v: object) -> str:
         return _strip_non_empty(v, field_label="Thread ID")
+
+
+class AiSettingsUpdate(BaseModel):
+    enabled: bool | None = None
+    model: str | None = Field(default=None, min_length=1)

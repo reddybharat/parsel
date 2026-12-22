@@ -52,19 +52,22 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def create_access_token(*, user_id: uuid.UUID, email: str, username: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(minutes=get_jwt_expire_minutes())
+    now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "email": email,
         "username": username,
-        "exp": expire,
+        "iat": now,
+        "exp": now + timedelta(minutes=get_jwt_expire_minutes()),
     }
     return jwt.encode(payload, get_jwt_secret(), algorithm=ALGORITHM)
 
 
 def decode_access_token(token: str) -> dict:
     try:
-        return jwt.decode(token, get_jwt_secret(), algorithms=[ALGORITHM])
+        return jwt.decode(
+            token, get_jwt_secret(), algorithms=[ALGORITHM], options={"require": ["exp", "iat", "sub"]}
+        )
     except jwt.ExpiredSignatureError as exc:
         raise unauthorized("Token has expired.") from exc
     except jwt.InvalidTokenError as exc:

@@ -23,6 +23,11 @@ export type DashboardOverview = {
   recent: {
     items: Transaction[];
   };
+  /** The focus month's largest debits that count as spending. */
+  biggest: {
+    items: Transaction[];
+  };
+  investments: DashboardInvestments;
   highlights: {
     top_category: { category: string | null; spend: number };
     total_inflow: number;
@@ -43,19 +48,37 @@ export type DashboardOverview = {
   freshness: BankFreshness[];
 };
 
-export type MonthlyInsight = {
+/** Ledger filters that bring back the rows an insight counted. */
+export type InsightLink = {
+  start: string | null;
+  end: string | null;
+  category: string | null;
+  bank: string | null;
+  q: string | null;
+  direction: "debit" | "credit" | null;
+};
+
+export type InsightCard = {
+  kind: string;
   sentence: string;
-  facts: {
-    category: string;
-    txn_count: number;
-    month_start: string;
-    month_end: string;
-    spend: number;
-    prev_spend: number;
-    delta_pct: number | null;
-  };
-  questions: string[];
-  generated_at: string;
+  basis: string;
+  txn_count: number;
+  link: InsightLink | null;
+  action: "ledger" | "import";
+  question: string | null;
+  warn: boolean;
+};
+
+export type MonthlyInsight = {
+  insights: InsightCard[];
+};
+
+/** The focus month's Investments debits grouped by merchant. */
+export type DashboardInvestments = {
+  previous_total: number;
+  items: Array<{ label: string; bank: string | null; count: number; amount: number; last_date: string }>;
+  /** Paid in each of the two months before, not yet this month; only for the current month. */
+  missing: Array<{ label: string; bank: string | null; amount: number; last_date: string }>;
 };
 
 export type BankFreshness = {
@@ -121,4 +144,24 @@ export type BankSetup = {
 export type ChatReply = {
   reply: string;
   thread_id: string;
+};
+
+export type AiSettings = {
+  enabled: boolean;
+  model: string | null;
+};
+
+export type AiSettingsUpdate = {
+  enabled?: boolean;
+  model?: string;
+};
+
+export type OllamaModel = {
+  name: string;
+  /** Bytes on disk. */
+  size: number;
+};
+
+export type AiModels = {
+  ollama: { running: boolean; models: OllamaModel[] };
 };

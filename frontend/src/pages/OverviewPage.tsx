@@ -8,12 +8,15 @@ import { MonthlyInsightCard } from "@/components/dashboard/MonthlyInsightCard";
 import { CategoryBudgetCards } from "@/components/dashboard/CategoryBudgetCards";
 import { ChartSkeleton } from "@/components/dashboard/ChartSkeleton";
 import { DataFreshnessStrip } from "@/components/dashboard/DataFreshnessStrip";
+import { InvestmentsCard } from "@/components/dashboard/InvestmentsCard";
 import { OverviewLoading } from "@/components/dashboard/OverviewLoading";
 import {
-  OverviewPortfolioControls,
+  OverviewChartControls,
+  OverviewFilters,
   type SpendChartKind,
 } from "@/components/dashboard/OverviewPortfolioControls";
 import { RecentActivityList } from "@/components/dashboard/RecentActivityList";
+import { BankLogo } from "@/components/settings/BankLogo";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { Button } from "@/components/ui/button";
@@ -22,9 +25,11 @@ import { ledgerHref, monthRange } from "@/components/transactions/LedgerDateRang
 import {
   currentMonthValue,
   dashboardOverviewQueryOptions,
+  formatMonthValueLabel,
   TREND_MONTHS,
 } from "@/lib/dashboardQuery";
-import { formatInrAmount, formatInrSigned } from "@/lib/format";
+import { useAuth } from "@/lib/auth";
+import { formatInrAmount, formatInrSigned, formatRelativeDate } from "@/lib/format";
 import { trackerConfigQueryOptions } from "@/lib/trackerConfigQuery";
 import type { DashboardOverview } from "@/lib/types";
 
@@ -42,14 +47,14 @@ const DailySpendAreaChart = lazy(() =>
 const SPEND_CHART_STORAGE_KEY = "parsel.overview.spendChart";
 const CHART_TITLE_ID = "overview-spend-chart-title";
 const SECTION_LABEL = "text-[11px] font-semibold uppercase tracking-wide text-parsel-secondary";
-const TILE = "flex min-h-0 flex-col overflow-hidden border border-parsel-border bg-parsel-surface p-3";
+const TILE = "flex min-h-0 min-w-0 flex-col overflow-hidden border border-parsel-border bg-parsel-surface p-3";
 const INVESTMENTS_CATEGORY = "Investments";
 const IMPORT_PATH = "/ledger/add";
 const CHAT_PATH = "/chat";
 /** Onboarding lands here with `?welcome=1`; dismissing drops it so a reload doesn't repeat it. */
 const WELCOME_PARAM = "welcome";
 const STRIP_LINK = "tlink font-semibold text-parsel-primary";
-/** KPI numbers count up one after another, this far apart. */
+/** This month's figures count up one after another, this far apart. */
 const KPI_STAGGER_MS = 40;
 
 type TrendPoint = DashboardOverview["trend"]["points"][number];
@@ -115,29 +120,40 @@ function formatSignedInr(amount: number): string {
   return `${amount < 0 ? "−" : ""}${formatInrAmount(amount)}`;
 }
 
-function KpiTile({
+function monthTitle(month: string): string {
+  if (month === currentMonthValue()) return "This month";
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(year, monthNumber - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
+}
+
+/** One figure of the This month card: label (↗ when it opens the ledger), counted-up value, sub-line. */
+function MonthFigure({
   label,
   amount,
   index,
   format = formatInrAmount,
   valueClassName = "text-parsel-neutral",
+  large = false,
   sub,
   hint,
   to,
+  className = "",
 }: {
   label: string;
   amount: number;
-  /** Position in the row: staggers the first-load count-up. */
+  /** Position in the card: staggers the first-load count-up. */
   index: number;
   format?: (amount: number) => string;
   valueClassName?: string;
+  large?: boolean;
   sub?: string;
   hint: string;
   to?: string;
-}) {
+  className?: string;
+}): JSX.Element {
   const body = (
     <>
-      <span className="flex items-center justify-between">
+      <span className="flex items-center gap-1">
         <span className={SECTION_LABEL}>{label}</span>
         {to ? (
           <span aria-hidden="true" className="ov-arrow text-xs text-parsel-primary">
@@ -145,19 +161,21 @@ function KpiTile({
           </span>
         ) : null}
       </span>
-      <span className={`mt-0.5 block truncate tabular-nums text-lg font-semibold ${valueClassName}`}>
+      <span
+        className={`block truncate tabular-nums font-semibold ${large ? "text-xl leading-tight" : "text-sm"} ${valueClassName}`}
+      >
         <CountUp value={amount} format={format} delay={index * KPI_STAGGER_MS} />
       </span>
-      <span className="block h-4 truncate text-[11px] text-parsel-muted">{sub}</span>
+      {sub ? <span className="block truncate text-[11px] text-parsel-muted">{sub}</span> : null}
     </>
   );
-  const className = "relative block min-w-0 border border-parsel-border bg-parsel-surface px-3 py-2";
+  const base = `relative block min-w-0 ${className}`;
   return to ? (
-    <Link to={to} title={hint} className={`ov-link spot ${className}`}>
+    <Link to={to} title={hint} className={`ov-link spot ${base}`}>
       {body}
     </Link>
   ) : (
-    <div title={hint} className={className}>
+    <div title={hint} className={base}>
       {body}
     </div>
   );
@@ -169,6 +187,7 @@ export function OverviewPage() {
   const [chartCategory, setChartCategory] = useState<string | null>(null);
   const [chart, setChart] = useState<SpendChartKind>(readSpendChart);
   const navigate = useNavigate();
+  const { firstName, username } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const showWelcome = searchParams.has(WELCOME_PARAM);
 
@@ -239,8 +258,11 @@ export function OverviewPage() {
     (item) => !importedBanks || importedBanks.includes(item.bank),
   );
 
+  const isCurrentMonth = month === currentMonthValue();
   const monthDays = daysInMonth(month);
-  const daysElapsed = month === currentMonthValue() ? new Date().getDate() : monthDays;
+  const daysElapsed = isCurrentMonth ? new Date().getDate() : monthDays;
+  // Where spend would sit today at an even pace; past months are complete, so no tick.
+  const pacePct = isCurrentMonth ? (daysElapsed / monthDays) * 100 : null;
   const linkBank = displaySelectedBanks.length === 1 ? displaySelectedBanks[0] : undefined;
   const { start, end } = monthRange(month);
   const monthLink = { start, end, bank: linkBank };
@@ -250,112 +272,137 @@ export function OverviewPage() {
   const invested = data?.highlights.current_month_investments ?? 0;
   const leftOver = inflow - spend - invested;
   const spendDelta = data?.summary.spend_delta_pct ?? null;
+  const biggest = data?.biggest.items ?? [];
   // shortcut: straight-line pace (spend so far / days elapsed); ignores rent-style lump payments.
   const projectedSpend = daysElapsed < monthDays && spend > 0 ? (spend / daysElapsed) * monthDays : null;
 
+  // Every category with a limit, not just the dashboard picks.
+  const limited = categories.filter((category) => category.budgetable && category.monthly_limit !== null);
+  const spendByCategory = new Map((data?.category_spend.items ?? []).map((item) => [item.category, item.spend]));
+  const budgetLimit = limited.reduce((total, category) => total + (category.monthly_limit ?? 0), 0);
+  const budgetSpent = limited.reduce((total, category) => total + (spendByCategory.get(category.name) ?? 0), 0);
+  const budgetPct = budgetLimit > 0 ? (budgetSpent / budgetLimit) * 100 : 0;
+
   return (
     <div className="ov-grid grid h-full min-h-0 auto-rows-max grid-cols-1 content-start gap-1.5 overflow-y-auto">
-      <div className="ov-kpis grid grid-cols-2 gap-1.5 lg:grid-cols-5 [&>:last-child]:col-span-2 lg:[&>:last-child]:col-span-1">
-        <KpiTile
-          label="Inflow"
-          amount={inflow}
-          index={0}
-          valueClassName="text-parsel-inflow"
-          sub="Not counting your own transfers"
-          hint="Money that came into your accounts this month, like salary or refunds. Moving money between your own accounts is not counted."
-          to={ledgerHref({ ...monthLink, direction: "credit" })}
-        />
-        <KpiTile
-          label="Spending"
-          amount={spend}
-          index={1}
-          sub={
-            `Avg ${formatInrAmount(spend / daysElapsed)}/day` +
-            (spendDelta === null
-              ? ""
-              : ` · ${spendDelta >= 0 ? "▲" : "▼"} ${Math.abs(spendDelta).toFixed(0)}% vs last month`)
-          }
-          hint="Money you spent this month. Investments and moving money between your own accounts are not counted."
-          to={ledgerHref({ ...monthLink, direction: "debit" })}
-        />
-        <KpiTile
-          label="Invested"
-          amount={invested}
-          index={2}
-          sub={inflow <= 0 ? "No inflow this month" : `${((invested / inflow) * 100).toFixed(0)}% of inflow`}
-          hint="Money you put into investments this month."
-          to={ledgerHref({ ...monthLink, category: INVESTMENTS_CATEGORY })}
-        />
-        <KpiTile
-          label="Left over this month"
-          amount={leftOver}
-          index={3}
-          format={formatSignedInr}
-          valueClassName={leftOver < 0 && inflow > 0 ? "text-parsel-outflow" : "text-parsel-neutral"}
-          sub={
-            inflow <= 0
-              ? "Add income to see what's left"
-              : leftOver < 0
-                ? "Spent more than came in"
-                : `${((leftOver / inflow) * 100).toFixed(0)}% of inflow`
-          }
-          hint="This month's inflow minus spending minus invested, so far. Money already in your accounts before the month started is not counted."
-        />
-        <KpiTile
-          label="Projected spend"
-          amount={projectedSpend ?? spend}
-          index={4}
-          sub={daysElapsed < monthDays ? "By month end, at current pace" : "Month complete"}
-          hint="Estimate of what you'll spend by month end if you keep spending at this month's daily pace. Big one-off payments like rent can skew it."
-        />
-      </div>
+      <section className="ov-greet flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-0.5 pb-1">
+        <div className="min-w-0 max-w-full">
+          <h1 className="truncate text-[26px] font-semibold leading-tight tracking-[-0.01em]">
+            Welcome back, {firstName?.trim() || username}
+          </h1>
+          <OverviewFilters
+            className="mt-1"
+            month={month}
+            onMonthChange={setMonth}
+            activeBanks={activeBanks}
+            selectedBanks={displaySelectedBanks}
+            onSelectedBanksChange={handleSelectedBanksChange}
+          />
+        </div>
+        <div className="flex min-w-0 flex-1 basis-80 justify-end pb-0.5">
+            {showWelcome ? (
+              <section aria-label="Welcome" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                <span className="font-semibold text-parsel-neutral">You're set up.</span>
+                <Link to={IMPORT_PATH} className={STRIP_LINK}>
+                  Import last month <span aria-hidden="true">→</span>
+                </Link>
+                <Link to={CHAT_PATH} className={STRIP_LINK}>
+                  Ask Parsel <span aria-hidden="true">→</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={dismissWelcome}
+                  aria-label="Dismiss welcome message"
+                  className="inline-flex size-5 items-center justify-center text-parsel-muted hover:text-parsel-neutral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X aria-hidden="true" className="size-3.5" />
+                </button>
+              </section>
+            ) : (
+              <DataFreshnessStrip freshness={freshness} />
+            )}
+        </div>
+      </section>
 
-      <div className="ov-fresh">
-        {showWelcome ? (
-          <section
-            aria-label="Welcome"
-            className="flex flex-wrap items-center gap-x-4 gap-y-1 border border-parsel-border bg-parsel-surface px-3 py-1.5 text-xs"
-          >
-            <span className="font-semibold text-parsel-neutral">You're set up.</span>
-            <Link to={IMPORT_PATH} className={STRIP_LINK}>
-              Import last month <span aria-hidden="true">→</span>
-            </Link>
-            <Link to={CHAT_PATH} className={STRIP_LINK}>
-              Ask Parsel AI <span aria-hidden="true">→</span>
-            </Link>
-            <button
-              type="button"
-              onClick={dismissWelcome}
-              aria-label="Dismiss welcome message"
-              className="ml-auto inline-flex size-6 items-center justify-center text-parsel-muted hover:text-parsel-neutral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <X aria-hidden="true" className="size-4" />
-            </button>
-          </section>
-        ) : (
-          <DataFreshnessStrip freshness={freshness} />
-        )}
-      </div>
-
-      <article className={`ov-balance ${TILE} gap-3 sm:flex-row`}>
-        <div className="flex min-h-0 shrink-0 flex-col sm:w-44">
-          <p className={SECTION_LABEL}>Net balance</p>
-          {data ? (
-            <p className="mt-1 tabular-nums text-xl font-semibold text-parsel-neutral">
-              <CountUp value={data.summary.portfolio_net} format={formatInrSigned} />
+      <div className="ov-lcol">
+        <article className={`ov-hero ${TILE} gap-1.5`}>
+          <div className="shrink-0">
+            <p className={SECTION_LABEL}>Net balance</p>
+            {data ? (
+              <p className="mt-0.5 tabular-nums text-2xl font-semibold leading-tight text-parsel-neutral">
+                <CountUp value={data.summary.portfolio_net} format={formatInrSigned} />
+              </p>
+            ) : null}
+            {data && data.summary.missing_opening_banks.length > 0 ? (
+              <p className="mt-0.5 text-[11px] leading-snug text-parsel-muted">
+                Not counted: {data.summary.missing_opening_banks.join(", ")} (opens later).{" "}
+                <Link to="/settings#banks" className="tlink font-semibold text-parsel-primary">
+                  Edit
+                </Link>
+              </p>
+            ) : null}
+          </div>
+          {/* Wraps: the title shares the controls' row when it fits, else sits above it. */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p id={CHART_TITLE_ID} className={`${SECTION_LABEL} min-w-0 truncate`}>
+              {chart === "daily" ? "Spending per day · by bank" : `Spending per month · last ${TREND_MONTHS} months`}
             </p>
-          ) : null}
-          {data && data.summary.missing_opening_banks.length > 0 ? (
-            <p className="mt-1 text-[11px] leading-snug text-parsel-muted">
-              Not counted: {data.summary.missing_opening_banks.join(", ")} (opens later).{" "}
-              <Link to="/settings#banks" className="tlink font-semibold text-parsel-primary">
-                Edit
-              </Link>
-            </p>
-          ) : null}
+            <OverviewChartControls
+              chart={chart}
+              onChartChange={handleChartChange}
+              categories={categories.map((item) => item.name)}
+              selectedCategory={chartCategory}
+              onSelectedCategoryChange={setChartCategory}
+            />
+          </div>
+          <div role="group" aria-labelledby={CHART_TITLE_ID} className="ov-chart relative flex-1">
+            {data ? (
+              <Suspense fallback={<ChartSkeleton />}>
+                <div className={chartLayer(chart === "monthly")} aria-hidden={chart !== "monthly"}>
+                  <MonthlySpendAreaChart
+                    compact
+                    points={trendPoints}
+                    spendDeltaPct={data.summary.spend_delta_pct}
+                    partialLast={isCurrentMonth}
+                    onMonthClick={(index) => {
+                      const barMonth = shiftMonth(month, index - (trendPoints.length - 1));
+                      const range = monthRange(barMonth);
+                      navigate(
+                        ledgerHref({
+                          ...range,
+                          bank: linkBank,
+                          direction: "debit",
+                          category: chartCategory ?? undefined,
+                        }),
+                      );
+                    }}
+                  />
+                </div>
+                <div className={chartLayer(chart === "daily")} aria-hidden={chart !== "daily"}>
+                  <DailySpendAreaChart
+                    compact
+                    series={data.daily_spend.series}
+                    monthLabel={data.daily_spend.month_label}
+                    monthTotal={data.daily_spend.total}
+                    onDayClick={(day) => {
+                      const date = `${month}-${String(day).padStart(2, "0")}`;
+                      navigate(
+                        ledgerHref({
+                          start: date,
+                          end: date,
+                          bank: linkBank,
+                          category: chartCategory ?? undefined,
+                        }),
+                      );
+                    }}
+                  />
+                </div>
+              </Suspense>
+            ) : null}
+          </div>
           {data ? (
             <BankBalanceLegend
-              className="mt-3"
+              className="shrink-0"
               balances={data.summary.bank_balances}
               series={data.daily_spend.series}
               showSwatches={chart === "daily"}
@@ -363,94 +410,9 @@ export function OverviewPage() {
               end={end}
             />
           ) : null}
-        </div>
-        <div className="ov-balance-chart flex min-h-[9rem] min-w-0 flex-1 flex-col">
-          {/* Wraps: the title shares the controls' row when it fits, else sits above it. */}
-          <div className="mb-1 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <p id={CHART_TITLE_ID} className={`${SECTION_LABEL} min-w-0 truncate`}>
-              {chart === "daily" ? "Spending per day · by bank" : `Spending per month · last ${TREND_MONTHS} months`}
-            </p>
-            <OverviewPortfolioControls
-              className="w-full lg:w-auto lg:flex-auto"
-              chart={chart}
-              onChartChange={handleChartChange}
-              month={month}
-              onMonthChange={setMonth}
-              activeBanks={activeBanks}
-              selectedBanks={displaySelectedBanks}
-              onSelectedBanksChange={handleSelectedBanksChange}
-              categories={categories.map((item) => item.name)}
-              selectedCategory={chartCategory}
-              onSelectedCategoryChange={setChartCategory}
-            />
-          </div>
-          <div role="group" aria-labelledby={CHART_TITLE_ID} className="relative min-h-40 flex-1 lg:min-h-0">
-          {data ? (
-            <Suspense fallback={<ChartSkeleton />}>
-              <div className={chartLayer(chart === "monthly")} aria-hidden={chart !== "monthly"}>
-                <MonthlySpendAreaChart
-                  compact
-                  points={trendPoints}
-                  spendDeltaPct={data.summary.spend_delta_pct}
-                  partialLast={month === currentMonthValue()}
-                  onMonthClick={(index) => {
-                    const barMonth = shiftMonth(month, index - (trendPoints.length - 1));
-                    const range = monthRange(barMonth);
-                    navigate(
-                      ledgerHref({
-                        ...range,
-                        bank: linkBank,
-                        direction: "debit",
-                        category: chartCategory ?? undefined,
-                      }),
-                    );
-                  }}
-                />
-              </div>
-              <div className={chartLayer(chart === "daily")} aria-hidden={chart !== "daily"}>
-                <DailySpendAreaChart
-                  compact
-                  series={data.daily_spend.series}
-                  monthLabel={data.daily_spend.month_label}
-                  monthTotal={data.daily_spend.total}
-                  onDayClick={(day) => {
-                    const date = `${month}-${String(day).padStart(2, "0")}`;
-                    navigate(
-                      ledgerHref({
-                        start: date,
-                        end: date,
-                        bank: linkBank,
-                        category: chartCategory ?? undefined,
-                      }),
-                    );
-                  }}
-                />
-              </div>
-            </Suspense>
-          ) : null}
-          </div>
-        </div>
-      </article>
-
-      {data ? (
-        <CategoryBudgetCards
-          className="ov-budgets"
-          items={data.category_spend.items}
-          categories={categories}
-          month={month}
-          daysElapsed={daysElapsed}
-          bank={linkBank}
-          emptyAction={addDataAction}
-        />
-      ) : null}
-
-      <div className="ov-side grid min-h-0 gap-1.5">
-        <article className={TILE}>
-          <p className={SECTION_LABEL}>Insight of the month</p>
-          <MonthlyInsightCard month={month} />
         </article>
 
-        <article className={`${TILE} min-h-[12rem]`}>
+        <article className={`ov-recent-card ${TILE}`}>
           <div className="mb-1 flex shrink-0 items-center justify-between border-b border-parsel-border pb-2">
             <p className={SECTION_LABEL}>Recent Activity</p>
             <Link to="/ledger/search" className="tlink text-xs font-semibold text-parsel-primary">
@@ -467,6 +429,167 @@ export function OverviewPage() {
             data && <RecentActivityList rows={data.recent.items} />
           )}
         </article>
+
+        {data ? (
+          <CategoryBudgetCards
+            className="ov-budgets"
+            items={data.category_spend.items}
+            categories={categories}
+            month={month}
+            daysElapsed={daysElapsed}
+            monthDays={monthDays}
+            bank={linkBank}
+            emptyAction={addDataAction}
+          />
+        ) : null}
+      </div>
+
+      <div className="ov-rcol">
+        <article className={`ov-month ${TILE} gap-1`}>
+          <p className={SECTION_LABEL}>{monthTitle(month)}</p>
+          <MonthFigure
+            large
+            label="Spending"
+            amount={spend}
+            index={0}
+            sub={
+              `Avg ${formatInrAmount(spend / daysElapsed)}/day` +
+              (spendDelta === null
+                ? ""
+                : ` · ${spendDelta >= 0 ? "▲" : "▼"} ${Math.abs(spendDelta).toFixed(0)}% vs last month`)
+            }
+            hint="Money you spent this month. Investments and moving money between your own accounts are not counted."
+            to={ledgerHref({ ...monthLink, direction: "debit" })}
+          />
+          <div className="grid shrink-0 grid-cols-3 divide-x divide-parsel-border border-y border-parsel-border">
+            <MonthFigure
+              className="py-1 pr-2"
+              label="Inflow"
+              amount={inflow}
+              index={1}
+              valueClassName="text-parsel-inflow"
+              sub="Excl. own transfers"
+              hint="Money that came into your accounts this month, like salary or refunds. Moving money between your own accounts is not counted."
+              to={ledgerHref({ ...monthLink, direction: "credit" })}
+            />
+            <MonthFigure
+              className="px-2 py-1"
+              label="Invested"
+              amount={invested}
+              index={2}
+              sub={inflow <= 0 ? "No inflow this month" : `${((invested / inflow) * 100).toFixed(0)}% of inflow`}
+              hint="Money you put into investments this month."
+              to={ledgerHref({ ...monthLink, category: INVESTMENTS_CATEGORY })}
+            />
+            <MonthFigure
+              className="py-1 pl-2"
+              label="Left over"
+              amount={leftOver}
+              index={3}
+              format={formatSignedInr}
+              valueClassName={leftOver < 0 && inflow > 0 ? "text-parsel-outflow" : "text-parsel-neutral"}
+              sub={
+                inflow <= 0
+                  ? "Add income to see what's left"
+                  : leftOver < 0
+                    ? "Spent more than came in"
+                    : `${((leftOver / inflow) * 100).toFixed(0)}% of inflow`
+              }
+              hint="This month's inflow minus spending minus invested, so far. Money already in your accounts before the month started is not counted."
+            />
+          </div>
+          <p
+            className="shrink-0 truncate text-xs text-parsel-muted"
+            title="Estimate of what you'll spend by month end if you keep spending at this month's daily pace. Big one-off payments like rent can skew it."
+          >
+            {daysElapsed < monthDays ? (
+              <>
+                Projected spend{" "}
+                <span className="font-semibold tabular-nums text-parsel-neutral">
+                  <CountUp value={projectedSpend ?? spend} format={formatInrAmount} delay={4 * KPI_STAGGER_MS} />
+                </span>{" "}
+                · By month end, at current pace
+              </>
+            ) : (
+              "Month complete"
+            )}
+          </p>
+          {biggest.length > 0 ? (
+            <div className="ov-biggest shrink-0">
+              <p className={`${SECTION_LABEL} mt-1`}>Biggest spends</p>
+              <ul aria-label="Biggest spends this month">
+                {biggest.map((row) => {
+                  const label = row.description || row.category;
+                  return (
+                    <li key={row.id}>
+                      <Link
+                        to={ledgerHref({ q: label, start: row.transaction_date, end: row.transaction_date })}
+                        title={label}
+                        className="ov-link grid grid-cols-[1rem_minmax(0,1fr)_auto_5.5rem] items-center gap-2 border-b border-parsel-border py-1 text-xs"
+                      >
+                        {row.bank ? <BankLogo bank={row.bank} className="size-4" /> : <span />}
+                        <span className="truncate">{label}</span>
+                        <span className="text-[11px] text-parsel-muted">{formatRelativeDate(row.transaction_date)}</span>
+                        <span className="text-right font-semibold tabular-nums text-parsel-outflow">
+                          − {formatInrAmount(row.amount)}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+          {limited.length > 0 ? (
+            <div className="mt-auto flex shrink-0 flex-col gap-1">
+              <p className="flex justify-between gap-2 text-xs text-parsel-muted">
+                <span>All budgets</span>
+                <span className="truncate tabular-nums">
+                  {formatInrAmount(budgetSpent, 0)} of {formatInrAmount(budgetLimit, 0)}
+                </span>
+              </p>
+              <div
+                role="progressbar"
+                aria-label="All budgets used"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.min(100, Math.round(budgetPct))}
+                className="relative h-1 bg-parsel-soft"
+              >
+                <div
+                  className={`h-full ${budgetPct > 100 ? "bg-parsel-outflow" : "bg-chart-1"}`}
+                  style={{ width: `${Math.min(100, budgetPct)}%` }}
+                />
+                {pacePct !== null ? (
+                  <span
+                    aria-hidden="true"
+                    title={`Even pace: ${daysElapsed} of ${monthDays} days gone`}
+                    className="absolute -inset-y-[3px] w-0.5 bg-parsel-text"
+                    style={{ left: `${pacePct}%` }}
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </article>
+
+        <article className={`ov-insights ${TILE}`}>
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <p className={SECTION_LABEL}>Insights</p>
+            <span className="text-[11px] text-parsel-muted">{formatMonthValueLabel(month)}</span>
+          </div>
+          <MonthlyInsightCard month={month} banks={selectedBanks} bank={linkBank} />
+        </article>
+
+        {data ? (
+          <InvestmentsCard
+            className="ov-invest"
+            investments={data.investments}
+            invested={invested}
+            inflow={inflow}
+            ledgerHrefFor={(bank) => ledgerHref({ ...monthLink, bank: bank ?? linkBank, category: INVESTMENTS_CATEGORY })}
+          />
+        ) : null}
       </div>
 
       {isFetching && data && (

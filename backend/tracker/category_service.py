@@ -124,11 +124,15 @@ def _limits_from_preferences(preferences: dict[str, Any] | None) -> dict[str, fl
 
 
 def _dashboard_from_preferences(preferences: dict[str, Any] | None) -> list[str]:
-    """Category keys picked for the dashboard budget cards, skipping malformed entries."""
+    """Category keys picked for the dashboard budget cards, skipping malformed entries.
+
+    Older accounts may hold more picks than the cap; they keep the first ones in saved order.
+    """
     raw = preferences.get("dashboard_categories", []) if isinstance(preferences, dict) else []
     if not isinstance(raw, list):
         return []
-    return [category_key(name) for name in raw if isinstance(name, str)]
+    keys = dict.fromkeys(category_key(name) for name in raw if isinstance(name, str))
+    return list(keys)[:MAX_DASHBOARD_CATEGORIES]
 
 
 def _is_budgetable(name: str) -> bool:

@@ -5,6 +5,7 @@ import { ChevronDown, Moon, Pencil, Sun, Trash2 } from "lucide-react";
 
 import { deleteCategory, renameCategory } from "@/api/tracker";
 import { AddCategoryForm } from "@/components/settings/AddCategoryForm";
+import { AiSettings } from "@/components/settings/AiSettings";
 import { BanksManager } from "@/components/settings/BanksManager";
 import { CategoryLimits } from "@/components/settings/CategoryLimits";
 import { StatusAlert, type FeedbackMessage } from "@/components/feedback/StatusAlert";
@@ -30,6 +31,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { aiSettingsQueryOptions } from "@/lib/aiSettingsQuery";
 import { useAuth, useSaveTheme } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { PASSWORD_HINT, passwordStrengthError } from "@/lib/password";
@@ -53,6 +55,7 @@ const SETTINGS_SECTIONS = [
   "appearance",
   "account",
   "password",
+  "ai",
   "banks",
   "categories",
 ] as const;
@@ -185,6 +188,7 @@ export function SettingsPage() {
     error: categoriesErr,
   } = useQuery(trackerConfigQueryOptions());
   const categories = trackerConfig?.categories ?? [];
+  const { data: aiSettings } = useQuery(aiSettingsQueryOptions());
 
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [categoryErrorLedgerName, setCategoryErrorLedgerName] = useState<string | null>(null);
@@ -542,6 +546,16 @@ export function SettingsPage() {
               Update password
             </Button>
           </SettingsRow>
+
+          <CollapsibleSection
+            id="ai"
+            title="Ask Parsel"
+            summary={aiSettings?.enabled ? `On · ${aiSettings.model} · on this computer` : "Off"}
+            open={openSections.has("ai")}
+            onToggle={() => toggleSection("ai")}
+          >
+            <AiSettings />
+          </CollapsibleSection>
 
           <CollapsibleSection
             id="banks"

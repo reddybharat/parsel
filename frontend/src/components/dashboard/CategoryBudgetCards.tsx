@@ -3,10 +3,11 @@ import { Link } from "react-router-dom";
 
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ledgerHref, monthRange } from "@/components/transactions/LedgerDateRange";
+import { currentMonthValue } from "@/lib/dashboardQuery";
 import { formatInrAmount } from "@/lib/format";
 import type { Category, DashboardOverview } from "@/lib/types";
 
-export const MAX_CARDS = 8;
+export const MAX_CARDS = 4;
 const NEAR_LIMIT_PCT = 90;
 const BUDGETS_PATH = "/settings#categories";
 /** Card totals drop paise so "₹1,251 of ₹8,000" fits the tile. */
@@ -58,12 +59,13 @@ export function buildCards(
   return { cards: [...spent, ...idle, ...unbudgeted].slice(0, MAX_CARDS), hasPicks: false, anyBudget };
 }
 
-function statusFor(pct: number): { label: string; className: string } {
-  if (pct > 100) return { label: "over", className: "border-parsel-outflow text-parsel-outflow" };
+/** `short` is the word shown next to the % on narrow cards; on track has none. */
+function statusFor(pct: number): { label: string; short: string | null; className: string } {
+  if (pct > 100) return { label: "over", short: "over", className: "border-parsel-outflow text-parsel-outflow" };
   if (pct >= NEAR_LIMIT_PCT) {
-    return { label: "near limit", className: "border-parsel-outflow/60 text-parsel-outflow" };
+    return { label: "near limit", short: "near", className: "border-parsel-outflow/60 text-parsel-outflow" };
   }
-  return { label: "on track", className: "border-parsel-border text-parsel-muted" };
+  return { label: "on track", short: null, className: "border-parsel-border text-parsel-muted" };
 }
 
 function Delta({ spend, prevSpend }: { spend: number; prevSpend: number }) {
@@ -73,7 +75,7 @@ function Delta({ spend, prevSpend }: { spend: number; prevSpend: number }) {
   return (
     <span className={up ? "text-parsel-outflow" : "text-parsel-inflow"}>
       <span aria-hidden="true">{up ? "▲" : "▼"}</span> {Math.abs(pct).toFixed(0)}%
-      <span className="sr-only"> {up ? "up" : "down"} vs previous month</span>
+      <span className="sr-only"> {up ? "up" : "down"} vs last month</span>
     </span>
   );
 }
@@ -83,6 +85,7 @@ export function CategoryBudgetCards({
   categories,
   month,
   daysElapsed,
+  monthDays,
   bank,
   className,
   emptyAction,
@@ -91,6 +94,7 @@ export function CategoryBudgetCards({
   categories: Category[];
   month: string;
   daysElapsed: number;
+  monthDays: number;
   bank?: string;
   className?: string;
   emptyAction?: ReactNode;
@@ -126,6 +130,8 @@ export function CategoryBudgetCards({
           cta: "Set budgets",
         };
   const { start, end } = monthRange(month);
+  // Where spend would sit today at an even pace; past months are complete, so no tick.
+  const pacePct = month === currentMonthValue() ? (daysElapsed / monthDays) * 100 : null;
   return (
     <div className={className}>
       {cards.map((card, index) => {
@@ -155,7 +161,7 @@ export function CategoryBudgetCards({
                   <Delta spend={card.spend} prevSpend={card.prevSpend} />
                 </span>
                 {status ? (
-                  <span className={`border px-1 leading-4 ${status.className}`}>{status.label}</span>
+                  <span className={`ov-wide border px-1 leading-[1.45] ${status.className}`}>{status.label}</span>
                 ) : null}
               </span>
             </div>
@@ -166,16 +172,16 @@ export function CategoryBudgetCards({
               </span>
               {card.limit === null ? null : (
                 <>
-                  {" "}
-                  of {formatInrAmount(card.limit, WHOLE_RUPEES)}
-                  <span className="ov-lt130"> · {leftLabel}</span>
+                  <span className="ov-wide"> of</span>
+                  <span className="ov-narrow"> /</span> {formatInrAmount(card.limit, WHOLE_RUPEES)}
+                  <span className="ov-lt130 ov-wide"> · {leftLabel}</span>
                 </>
               )}
             </p>
 
             {card.limit === null ? (
-              <p className="text-xs text-parsel-muted">
-                No limit ·{" "}
+              <p className="truncate text-xs text-parsel-muted">
+                <span className="ov-wide">No limit · </span>
                 <Link to={BUDGETS_PATH} className="tlink relative z-10 font-semibold text-parsel-primary">
                   Set limit
                 </Link>
@@ -190,20 +196,33 @@ export function CategoryBudgetCards({
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.min(100, Math.round(pct))}
-                  className="h-1.5 min-w-0 flex-1 bg-parsel-soft"
+                  className="relative h-1.5 min-w-0 flex-1 bg-parsel-soft"
                 >
                   <div
                     className={`bar-fill h-full ${pct > 100 ? "bg-parsel-outflow" : "bg-chart-1"}`}
                     style={{ width: `${Math.min(100, pct)}%`, "--n": index } as React.CSSProperties}
                   />
+                  {pacePct !== null ? (
+                    <span
+                      aria-hidden="true"
+                      title={`Even pace: ${daysElapsed} of ${monthDays} days gone`}
+                      className="absolute -inset-y-[3px] w-0.5 bg-parsel-text"
+                      style={{ left: `${pacePct}%` }}
+                    />
+                  ) : null}
                 </div>
-                <span className="shrink-0 tabular-nums text-[11px] text-parsel-muted">{Math.round(pct)}%</span>
+                <span className="shrink-0 tabular-nums text-[11px] text-parsel-muted">
+                  {Math.round(pct)}%
+                  {status?.short ? (
+                    <span className="ov-narrow font-semibold text-parsel-outflow"> {status.short}</span>
+                  ) : null}
+                </span>
               </div>
             ) : null}
 
             <p className="ov-mid truncate text-[11px] text-parsel-muted">
               <Delta spend={card.spend} prevSpend={card.prevSpend} />
-              {card.prevSpend > 0 ? " vs previous month" : "No spend previous month"}
+              {card.prevSpend > 0 ? " vs last month" : "No spend last month"}
             </p>
 
             <p className="ov-full flex items-center justify-between gap-2 text-[11px] text-parsel-muted">
@@ -219,7 +238,7 @@ export function CategoryBudgetCards({
             key="nudge"
             className="ov-link ov-cell relative flex min-h-0 flex-col gap-2 overflow-hidden border border-dashed border-parsel-border p-2.5"
           >
-            <p className="truncate text-sm font-semibold text-parsel-neutral">{nudge.title}</p>
+            <p className="text-sm font-semibold text-parsel-neutral">{nudge.title}</p>
             <p className="ov-mid text-xs text-parsel-muted">{nudge.detail}</p>
             <Link
               to={BUDGETS_PATH}

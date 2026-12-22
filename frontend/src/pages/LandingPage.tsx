@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, Navigate } from "react-router-dom";
 
 import { ParselMark } from "@/components/brand/ParselMark";
+import { BankLogo } from "@/components/settings/BankLogo";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,24 +20,16 @@ import { cn } from "@/lib/utils";
 const WRAP = "mx-auto w-full max-w-content px-6 lg:px-10";
 const SECTION_LABEL = "text-[11px] font-semibold uppercase tracking-wide text-parsel-secondary dark:text-parsel-muted";
 const TILE = "relative min-w-0 border border-parsel-border bg-parsel-surface";
-const LINK_TILE = `${TILE} ov-link spot block`;
 const TINY = "text-[10.5px] text-parsel-muted";
-const HEADLINE = "Operate your cash flow in ₹.";
+const HEADLINE = "Your bank statements, in one ledger.";
 const NET_BALANCE = 214680;
-const HERO_COUNT_DELAY_MS = 700;
+const HERO_COUNT_DELAY_MS = 300;
+const HERO_COUNT_DURATION_MS = 700;
 const WHOLE_RUPEES = 0;
 const formatWhole = (amount: number): string => formatInrAmount(amount, WHOLE_RUPEES);
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function Arrow() {
-  return (
-    <span aria-hidden="true" className="ov-arrow text-xs text-parsel-primary">
-      ↗
-    </span>
-  );
 }
 
 /** React Bits DotGrid, glow only: the dots stay put and a cyan glow eases after the pointer. */
@@ -192,6 +185,212 @@ function Lockup({ className, children }: { className?: string; children: ReactNo
   );
 }
 
+const BANK_BALANCES = [
+  { bank: "HDFC", balance: 102310 },
+  { bank: "Kotak", balance: 84950 },
+  { bank: "SBI", balance: 27420 },
+];
+const BUDGETS = [
+  { category: "Groceries", spend: 8940, limit: 10000, status: "Near" },
+  { category: "Travel", spend: 2100, limit: 5000, status: "42%" },
+  { category: "Shopping", spend: 7400, limit: 6000, status: "Over" },
+];
+/** Where spend would sit today at an even pace: day 26 of 30. */
+const PACE_PCT = 87;
+const RECENT = [
+  { name: "Swiggy order", date: "26 Nov", bank: "HDFC", category: "Food", amount: "−₹420", debit: true },
+  { name: "Salary credit", date: "25 Nov", bank: "Kotak", category: "Income", amount: "+₹95,000", debit: false },
+  { name: "Zerodha SIP", date: "24 Nov", bank: "HDFC", category: "Investments", amount: "−₹10,000", debit: true },
+  { name: "DMRC metro", date: "23 Nov", bank: "SBI", category: "Travel", amount: "−₹500", debit: true },
+  { name: "BigBasket", date: "22 Nov", bank: "Kotak", category: "Groceries", amount: "−₹1,284", debit: true },
+  { name: "Amazon", date: "21 Nov", bank: "HDFC", category: "Shopping", amount: "−₹2,199", debit: true },
+];
+const FRONT_SHADOW = "shadow-[0_10px_28px_rgba(0,0,0,0.10)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.6)]";
+const LAYER_IN_VIEW = 0.3;
+
+/**
+ * Sample cards laid over each other (stacked in one column below 960px). They land one after another,
+ * on load, or with `waitForView` the first time the stack is on screen. Illustration only: nothing links.
+ */
+function LayerStack({ waitForView = false, className, children }: { waitForView?: boolean; className?: string; children: ReactNode }) {
+  const [on, setOn] = useState(!waitForView);
+  const ref = useOnceVisible<HTMLDivElement>(LAYER_IN_VIEW, () => setOn(true));
+  return (
+    <div ref={ref} data-on={on} aria-hidden="true" className={cn("layer-stack relative grid gap-1.5 min-[960px]:block", className)}>
+      {children}
+    </div>
+  );
+}
+
+function Layer({
+  delay,
+  from = "below",
+  front = false,
+  className,
+  children,
+}: {
+  delay: number;
+  from?: "below" | "right";
+  front?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const offset: Record<string, string> = from === "right" ? { "--fx": "16px", "--fy": "0px" } : {};
+  return (
+    <div
+      className={cn("layer relative min-[960px]:absolute", front && "layer-front", className)}
+      style={{ "--dl": `${delay}ms`, ...offset } as CSSProperties}
+    >
+      {children}
+    </div>
+  );
+}
+
+function NetBalanceCard() {
+  return (
+    <div className={cn(TILE, "px-3.5 py-3")}>
+      <div className="flex items-start justify-between gap-2">
+        <span className={SECTION_LABEL}>Net balance</span>
+        <span className="flex border border-parsel-border text-[11px] leading-[2]">
+          <span className="px-2 text-parsel-muted">Daily</span>
+          <span className="bg-parsel-soft px-2">Monthly</span>
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="tabular-nums text-[28px] font-semibold leading-tight">
+          <CountUp value={NET_BALANCE} format={formatWhole} delay={HERO_COUNT_DELAY_MS} duration={HERO_COUNT_DURATION_MS} />
+        </span>
+        <span className="bg-parsel-danger-bg px-1.5 py-px text-[10.5px] font-medium text-parsel-outflow">▲ 4.2% spend</span>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-[11px] text-parsel-secondary dark:text-parsel-muted">
+        {BANK_BALANCES.map(({ bank, balance }) => (
+          <span key={bank} className="inline-flex items-center gap-1.5">
+            <BankLogo bank={bank} className="size-3.5" />
+            {bank} <b className="font-semibold tabular-nums text-parsel-text">{formatWhole(balance)}</b>
+          </span>
+        ))}
+      </div>
+      <svg className="layer-chart mt-2.5 block h-[190px] w-full" viewBox="0 0 300 100" preserveAspectRatio="none">
+        {[25, 50, 75].map((y) => (
+          <line key={y} x1="0" y1={y} x2="300" y2={y} className="stroke-parsel-border" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+        ))}
+        <path className="fill-chart-1 opacity-[0.16]" d="M0 70 L50 58 L100 64 L150 40 L200 46 L250 30 L300 36 L300 100 L0 100Z" />
+        <path className="fill-none stroke-chart-1" strokeWidth="2" vectorEffect="non-scaling-stroke" d="M0 70 L50 58 L100 64 L150 40 L200 46 L250 30 L300 36" />
+      </svg>
+      <span className={cn(TINY, "mt-0.5 flex justify-between")}>
+        {["Jun", "Jul", "Aug", "Sep", "Oct", "Nov"].map((month) => (
+          <span key={month}>{month}</span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+function ThisMonthCard() {
+  return (
+    <div className={cn(TILE, FRONT_SHADOW, "px-3.5 py-3")}>
+      <span className={SECTION_LABEL}>This month</span>
+      <div className="mt-2 grid grid-cols-3 border-y border-parsel-border">
+        {[
+          { label: "Inflow", value: "₹1,12,400", sub: null, tone: "text-parsel-inflow" },
+          { label: "Spent", value: "₹68,920", sub: "₹2,651/day", tone: "" },
+          { label: "Invested", value: "₹42,000", sub: "37% of inflow", tone: "" },
+        ].map((stat) => (
+          <span key={stat.label} className="min-w-0 border-l border-parsel-border px-2 py-1.5 first:border-l-0 first:pl-0">
+            <span className={cn(TINY, "block")}>{stat.label}</span>
+            <b className={cn("block truncate text-sm font-semibold tabular-nums", stat.tone)}>{stat.value}</b>
+            {stat.sub ? <span className={cn(TINY, "block truncate")}>{stat.sub}</span> : null}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function BudgetCard({ budget }: { budget: (typeof BUDGETS)[number] }) {
+  const over = budget.spend > budget.limit;
+  const pct = Math.min(100, (budget.spend / budget.limit) * 100);
+  return (
+    <div className={cn(TILE, FRONT_SHADOW, "flex flex-col gap-1 p-2.5")}>
+      <span className="flex items-center justify-between gap-2">
+        <span className="truncate text-sm font-semibold">{budget.category}</span>
+        <span
+          className={cn(
+            "border px-1 text-[10.5px] leading-[1.5]",
+            budget.status === "Near" || over ? "border-parsel-outflow text-parsel-outflow" : "border-parsel-border text-parsel-muted",
+          )}
+        >
+          {budget.status}
+        </span>
+      </span>
+      <span className="truncate text-xs text-parsel-muted">
+        <b className="text-base font-semibold tabular-nums text-parsel-text">{formatWhole(budget.spend)}</b> of {formatWhole(budget.limit)}
+      </span>
+      <span className="relative mt-1 block h-1.5 bg-parsel-soft">
+        <span className={cn("layer-fill block h-full", over ? "bg-parsel-outflow" : "bg-chart-1")} style={{ width: `${pct}%` }} />
+        <span className="layer-pace absolute -bottom-[3px] -top-[3px] w-0.5 bg-parsel-text" style={{ left: `${PACE_PCT}%` }} />
+      </span>
+    </div>
+  );
+}
+
+function RecentCard() {
+  return (
+    <div className={cn(TILE, "p-3")}>
+      <span className={SECTION_LABEL}>Recent activity</span>
+      <ul className="mt-1.5">
+        {RECENT.map((row, index) => (
+          <li
+            key={row.name}
+            className="layer-row flex items-center gap-2.5 border-t border-parsel-border py-[7px]"
+            style={{ "--i": index } as CSSProperties}
+          >
+            <span className="grid size-[26px] shrink-0 place-items-center border border-parsel-border bg-white">
+              <BankLogo bank={row.bank} className="size-[18px]" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <b className="block truncate text-[13px] font-medium">{row.name}</b>
+              <span className={TINY}>
+                {row.date} · {row.bank}
+              </span>
+            </span>
+            <span className="shrink-0 border border-parsel-border px-1.5 text-[11px] leading-[1.64] text-parsel-secondary max-sm:hidden dark:text-parsel-muted">
+              {row.category}
+            </span>
+            <span className={cn("w-[76px] shrink-0 text-right text-[13px] font-semibold tabular-nums", row.debit ? "text-parsel-outflow" : "text-parsel-inflow")}>
+              {row.amount}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function InsightCard() {
+  return (
+    <div className={cn(TILE, FRONT_SHADOW, "p-3")}>
+      <span className="flex items-baseline justify-between">
+        <span className={SECTION_LABEL}>Insights</span>
+        <span className={TINY}>November</span>
+      </span>
+      <span className="mt-1.5 inline-block border border-parsel-primary px-1.5 text-[10.5px] uppercase leading-[1.5] tracking-wide text-parsel-primary">
+        Trend
+      </span>
+      <p className="mt-1.5 text-[13px] leading-snug">Groceries is up 26% on October: ₹8,940 against ₹7,120.</p>
+      <span className="mt-2.5 block border border-parsel-border px-2.5 py-1.5 text-xs">
+        <span className="font-semibold text-parsel-primary">Ask Parsel ›</span> Why did groceries go up?
+      </span>
+      <span className="mt-2.5 flex items-center gap-[3px] border-t border-parsel-border pt-2">
+        <span className="h-1 flex-1 bg-parsel-primary" />
+        <span className="h-1 flex-1 bg-parsel-soft" />
+        <span className="h-1 flex-1 bg-parsel-soft" />
+        <span className={cn(TINY, "ml-2 tabular-nums")}>1 / 3</span>
+      </span>
+    </div>
+  );
+}
+
 function HeroCtas() {
   return (
     <div className="flex flex-wrap gap-2.5 max-sm:[&>*]:flex-[1_1_100%]">
@@ -245,8 +444,8 @@ function Hero() {
             ))}
           </h1>
           <p className="landing-enter mt-[18px] max-w-[46ch] text-pretty text-[15px] text-parsel-muted" style={{ "--d": 0 } as CSSProperties}>
-            Log spending, search your ledger, and ask plain-language questions over your own transactions — scoped
-            to you.
+            Import statements from your banks, see where each month's money went, and ask questions about your
+            transactions in plain English.
           </p>
           <div className="landing-enter mt-8" style={{ "--d": 1 } as CSSProperties}>
             <HeroCtas />
@@ -255,7 +454,7 @@ function Hero() {
             className="landing-enter mt-10 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-parsel-muted max-sm:flex-col max-sm:items-start"
             style={{ "--d": 2 } as CSSProperties}
           >
-            {["Runs on your computer", "One SQLite file", "Any bank's statement"].map((fact) => (
+            {["Local-first: your data stays on your computer", "AI is opt-in and runs locally"].map((fact) => (
               <li key={fact} className="flex items-center gap-2 before:size-1 before:shrink-0 before:bg-parsel-primary">
                 {fact}
               </li>
@@ -263,43 +462,17 @@ function Hero() {
           </ul>
         </div>
 
-        <div className="landing-enter grid gap-1.5" style={{ "--d": 1 } as CSSProperties}>
-          <Link to="/register" className={cn(LINK_TILE, "px-3.5 py-3")}>
-            <span className="flex items-baseline justify-between">
-              <span className={SECTION_LABEL}>Net balance</span>
-              <Arrow />
-            </span>
-            <span className="flex flex-wrap items-center gap-2.5">
-              <span className="mt-1 tabular-nums text-[26px] font-semibold">
-                <CountUp value={NET_BALANCE} format={formatWhole} delay={HERO_COUNT_DELAY_MS} />
-              </span>
-              <span className="bg-parsel-danger-bg px-1.5 py-px text-[10.5px] font-medium text-parsel-outflow">▲ 4% spend</span>
-            </span>
-            <svg className="mt-2.5 block h-[120px] w-full" viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
-              {[25, 50, 75].map((y) => (
-                <line key={y} x1="0" y1={y} x2="300" y2={y} className="stroke-parsel-border" vectorEffect="non-scaling-stroke" />
-              ))}
-              <path className="fill-chart-1 opacity-[0.16]" d="M0 70 L50 58 L100 64 L150 40 L200 46 L250 30 L300 36 L300 100 L0 100Z" />
-              <path className="fill-none stroke-chart-1" strokeWidth="2" vectorEffect="non-scaling-stroke" d="M0 70 L50 58 L100 64 L150 40 L200 46 L250 30 L300 36" />
-            </svg>
-          </Link>
-          <div className="grid grid-cols-3 gap-1.5">
-            {[
-              { label: "Inflow", value: "₹1,12,400", sub: "This month", tone: "text-parsel-inflow" },
-              { label: "Spending", value: "₹68,920", sub: "₹2,297/day", tone: "" },
-              { label: "Invested", value: "₹42,000", sub: "37% of inflow", tone: "" },
-            ].map((kpi) => (
-              <Link key={kpi.label} to="/register" className={cn(LINK_TILE, "px-3.5 py-3")}>
-                <span className="flex items-baseline justify-between">
-                  <span className={SECTION_LABEL}>{kpi.label}</span>
-                  <Arrow />
-                </span>
-                <span className={cn("mt-0.5 block truncate tabular-nums text-[15px] font-semibold", kpi.tone)}>{kpi.value}</span>
-                <span className={TINY}>{kpi.sub}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
+        <LayerStack className="min-[960px]:h-[420px]">
+          <Layer className="z-[1] min-[960px]:left-0 min-[960px]:top-0 min-[960px]:w-[86%]" delay={150}>
+            <NetBalanceCard />
+          </Layer>
+          <Layer front from="right" className="z-[3] min-[960px]:right-0 min-[960px]:top-24 min-[960px]:w-[38%]" delay={250}>
+            <BudgetCard budget={BUDGETS[0]} />
+          </Layer>
+          <Layer front className="z-[2] min-[960px]:bottom-0 min-[960px]:left-[10%] min-[960px]:w-[72%]" delay={350}>
+            <ThisMonthCard />
+          </Layer>
+        </LayerStack>
       </div>
     </header>
   );
@@ -330,92 +503,22 @@ function useOnceVisible<T extends Element>(threshold: number, onVisible: () => v
 }
 
 function OverviewPreview() {
-  const [counting, setCounting] = useState(false);
-  const countRef = useOnceVisible<HTMLSpanElement>(0.6, () => setCounting(true));
-  const bars = [40, 55, 48, 72, 62, 58];
-
   return (
-    <div className="grid gap-1.5 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-      <div className="grid content-start gap-1.5">
-        <Link to="/register" className={cn(LINK_TILE, "p-3")}>
-          <span className="flex items-baseline justify-between">
-            <span className={SECTION_LABEL}>Total bank balance</span>
-            <Arrow />
-          </span>
-          <span className="mt-1 flex flex-wrap items-center gap-2.5">
-            <span ref={countRef} className="tabular-nums text-2xl font-semibold">
-              {counting ? <CountUp value={NET_BALANCE} format={formatWhole} /> : formatWhole(0)}
-            </span>
-            <span className="bg-parsel-danger-bg px-1.5 py-px text-[10.5px] font-medium text-parsel-outflow">↓ 4.2%</span>
-          </span>
-          <span className={cn(TINY, "mt-0.5 block")}>Spend vs last month</span>
-        </Link>
+    <LayerStack waitForView className="min-[960px]:h-[400px]">
+      <Layer className="z-[1] min-[960px]:left-0 min-[960px]:top-0 min-[960px]:w-[66%]" delay={0}>
+        <RecentCard />
+      </Layer>
+      <Layer front from="right" className="z-[2] min-[960px]:right-0 min-[960px]:top-[34px] min-[960px]:w-[48%]" delay={200}>
+        <InsightCard />
+      </Layer>
+      <Layer front className="z-[3] min-[960px]:bottom-0 min-[960px]:right-[6%] min-[960px]:w-[58%]" delay={340}>
         <div className="grid grid-cols-2 gap-1.5">
-          {[
-            { label: "Inflow", value: "₹1,12,400", tone: "text-parsel-inflow" },
-            { label: "Outflow", value: "₹68,920", tone: "text-parsel-outflow" },
-          ].map((kpi) => (
-            <Link key={kpi.label} to="/register" className={cn(LINK_TILE, "p-3")}>
-              <span className="flex items-baseline justify-between">
-                <span className={SECTION_LABEL}>{kpi.label}</span>
-                <Arrow />
-              </span>
-              <span className={cn("mt-0.5 block tabular-nums font-semibold", kpi.tone)}>{kpi.value}</span>
-              <span className={TINY}>This month</span>
-            </Link>
+          {BUDGETS.slice(1).map((budget) => (
+            <BudgetCard key={budget.category} budget={budget} />
           ))}
         </div>
-        <Link to="/register" className={cn(LINK_TILE, "p-3")}>
-          <span className="flex items-baseline justify-between">
-            <span className={SECTION_LABEL}>Monthly spend</span>
-            <Arrow />
-          </span>
-          {/* Hovering the chart dims every bar but the one under the pointer. */}
-          <span className="group/bars mt-3 flex h-24 items-end gap-1.5" aria-hidden="true">
-            {bars.map((height, index) => (
-              <span
-                key={index}
-                className={cn(
-                  "flex-1 bg-chart-1 transition-opacity duration-150 group-hover/bars:opacity-40 hover:!opacity-100",
-                  index === bars.length - 1 ? "opacity-45" : "opacity-90",
-                )}
-                style={{ height: `${height}%` }}
-              />
-            ))}
-          </span>
-          <span className={cn(TINY, "mt-1.5 flex justify-between")}>
-            <span>Feb</span>
-            <span>Jul</span>
-          </span>
-        </Link>
-      </div>
-      <div className={cn(TILE, "p-3")}>
-        <span className={SECTION_LABEL}>Recent activity</span>
-        <ul className="mt-2.5">
-          {[
-            { name: "Swiggy", category: "Food", amount: "−₹420", debit: true },
-            { name: "Salary", category: "Income", amount: "+₹95,000", debit: false },
-            { name: "Zerodha", category: "Investments", amount: "−₹10,000", debit: true },
-            { name: "Metro", category: "Travel", amount: "−₹60", debit: true },
-            { name: "BigBasket", category: "Groceries", amount: "−₹1,284", debit: true },
-          ].map((row) => (
-            <li
-              key={row.name}
-              className="-mx-1.5 flex items-center gap-2.5 border border-transparent px-1.5 py-[7px] transition-colors duration-150 hover:border-parsel-primary"
-            >
-              <span className="grid size-[30px] shrink-0 place-items-center bg-parsel-icon-bg text-xs font-semibold text-parsel-secondary dark:text-parsel-muted">
-                {row.name[0]}
-              </span>
-              <span className="min-w-0 flex-1">
-                <b className="block text-[13px] font-medium">{row.name}</b>
-                <span className={TINY}>{row.category}</span>
-              </span>
-              <span className={cn("tabular-nums", row.debit ? "text-parsel-outflow" : "text-parsel-inflow")}>{row.amount}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
+      </Layer>
+    </LayerStack>
   );
 }
 
@@ -425,8 +528,7 @@ const CHAT_STEPS = [
     from: "ai",
     body: (
       <>
-        <span className={TINY}>From your ledger</span>
-        <span className="mt-[3px] block font-semibold">
+        <span className="block font-semibold">
           Groceries in Jun 2026: <span className="tabular-nums text-parsel-outflow">₹8,940</span>
         </span>
         <span className={cn(TINY, "mt-1.5 block")}>14 transactions · top merchant: BigBasket (₹3,210)</span>
@@ -448,7 +550,7 @@ const ME_PAUSE_MS = 500;
 const TYPING_MS = 900;
 const AI_PAUSE_MS = 900;
 
-/** The dealt moment: the conversation plays once when it's on screen; Replay runs it again. */
+/** The dealt moment: the conversation plays once, the first time it's on screen. */
 function ChatPreview() {
   const [shown, setShown] = useState(0);
   const [typing, setTyping] = useState(false);
@@ -508,9 +610,6 @@ function ChatPreview() {
         <span className="flex h-[34px] flex-1 items-center border border-parsel-border px-2.5 text-xs text-parsel-muted">
           Ask about your spending…
         </span>
-        <Button type="button" variant="ghost" size="sm" onClick={play}>
-          Replay
-        </Button>
       </div>
     </div>
   );
@@ -524,12 +623,12 @@ const IMPORT_ROWS = [
 ];
 const STATEMENT_ROWS = 42;
 
+/** Illustration only: the checkboxes show a review in progress and can't be toggled. */
 function ImportPreview() {
-  const [picked, setPicked] = useState(() => IMPORT_ROWS.map((row) => row.picked));
-  const pickedCount = picked.filter(Boolean).length;
+  const pickedCount = IMPORT_ROWS.filter((row) => row.picked).length;
 
   return (
-    <div className={cn(TILE, "p-4")}>
+    <div aria-hidden="true" className={cn(TILE, "pointer-events-none select-none p-4")}>
       <div className="flex items-center gap-2.5 border border-parsel-border bg-parsel-canvas px-3 py-2.5 text-[13px]">
         <img src="/banks/hdfc.svg" alt="HDFC" className="size-[22px]" />
         <span className="min-w-0 flex-1 truncate">hdfc_statement_jun2026.pdf</span>
@@ -537,14 +636,10 @@ function ImportPreview() {
       </div>
       <table className="mt-3.5 w-full border-collapse text-[12.5px]">
         <tbody>
-          {IMPORT_ROWS.map((row, index) => (
-            <tr key={row.description} className="transition-colors duration-150 hover:bg-parsel-canvas">
+          {IMPORT_ROWS.map((row) => (
+            <tr key={row.description}>
               <td className="border-t border-parsel-border px-1.5 py-2">
-                <Checkbox
-                  checked={picked[index]}
-                  onCheckedChange={(value) => setPicked((current) => current.map((item, i) => (i === index ? value === true : item)))}
-                  aria-label={`Include ${row.description}`}
-                />
+                <Checkbox checked={row.picked} tabIndex={-1} />
               </td>
               <td className="w-1/2 max-w-px truncate border-t border-parsel-border px-1.5 py-2">{row.description}</td>
               <td className="border-t border-parsel-border px-1.5 py-2">
@@ -562,34 +657,30 @@ function ImportPreview() {
           {pickedCount} of {IMPORT_ROWS.length} shown rows selected
         </span>
         <Button asChild size="sm">
-          <Link to="/register">
-            Save {STATEMENT_ROWS - (IMPORT_ROWS.length - pickedCount)} rows
-          </Link>
+          <span>Save {STATEMENT_ROWS - (IMPORT_ROWS.length - pickedCount)} rows</span>
         </Button>
       </div>
     </div>
   );
 }
 
-const PROOF_BANDS: Array<{ id: string; title: string; body: string; aside: ReactNode; visual: ReactNode }> = [
+const PROOF_BANDS: Array<{ id: string; title: string; body: string; aside?: ReactNode; visual: ReactNode }> = [
   {
     id: "band-overview",
-    title: "An Overview you can click through",
-    body: "Bank balance, inflow, spending and investments, budgets and recent activity on one screen. Every number opens the ledger, already filtered.",
-    aside: <p className="mt-[22px] text-[10.5px] uppercase tracking-[0.08em] text-parsel-muted">Sample figures</p>,
+    title: "Your month on one screen",
+    body: "Net balance, inflow, spending, investments, budgets and recent activity side by side. Click any number to open the ledger filtered to it.",
     visual: <OverviewPreview />,
   },
   {
     id: "band-chat",
-    title: "Ask your ledger instead of digging",
-    body: "Plain-language questions, answered from your own transactions. Parsel AI only reads; it never moves money.",
-    aside: <p className="mt-[22px] text-[10.5px] uppercase tracking-[0.08em] text-parsel-muted">Sample conversation</p>,
+    title: "Ask questions about your spending",
+    body: "Ask Parsel answers from your own transactions with read-only access. It's off until you turn it on and runs on your computer with Ollama.",
     visual: <ChatPreview />,
   },
   {
     id: "band-import",
     title: "Import a month of statements in one pass",
-    body: "Drop a bank statement or a CSV. Every row waits for your review before it's saved.",
+    body: "Drop in a bank statement or CSV, then check each row before you save.",
     aside: (
       <ul className="mt-[22px] grid gap-2 text-[13px]">
         {["Excel, CSV and PDF statements from any bank", "Every row checked against the running balance"].map((point) => (
@@ -659,11 +750,11 @@ export function LandingPage() {
 
         <section aria-labelledby="close" className="bg-parsel-surface">
           <div className={cn(WRAP, "flex flex-col items-center py-[120px] text-center")}>
-            <h2 id="close" className="text-[clamp(26px,3vw,36px)] font-semibold tracking-[-0.015em]">
+            <h2 id="close" className="text-[clamp(26px,3vw,36px)] font-semibold leading-[1.2] tracking-[-0.015em]">
               Open your ledger
             </h2>
             <p className="mt-3 max-w-[44ch] text-parsel-muted">
-              Create an account or sign in to start tracking your cash flow in ₹.
+              Create an account and import your first statement.
             </p>
             <div className="mt-8 flex flex-wrap justify-center gap-2.5">
               <Button asChild className="h-[42px] px-5 text-sm">

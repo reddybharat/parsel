@@ -137,6 +137,7 @@ body,
 
 .chat-markdown {
   line-height: 1.5;
+  overflow-wrap: break-word;
 }
 
 .chat-markdown > *:first-child {
@@ -219,6 +220,8 @@ body,
 .chat-markdown a {
   color: var(--parsel-primary);
   text-decoration: underline;
+  text-underline-position: from-font;
+  text-decoration-thickness: from-font;
 }
 
 .chat-markdown table {
@@ -328,11 +331,11 @@ body,
   }
 }
 
-/* React Bits BlurText: words resolve out of blur, 60ms apart. */
+/* React Bits BlurText: words resolve out of blur, 40ms apart. */
 .blur-word {
   display: inline-block;
-  animation: blur-in 720ms var(--ease-out) both;
-  animation-delay: calc(120ms + var(--i) * 60ms);
+  animation: blur-in 560ms var(--ease-out) both;
+  animation-delay: calc(60ms + var(--i) * 40ms);
 }
 
 @keyframes blur-in {
@@ -344,14 +347,79 @@ body,
 }
 
 .landing-enter {
-  animation: landing-rise 600ms var(--ease-out) both;
-  animation-delay: calc(480ms + var(--d, 0) * 70ms);
+  animation: landing-rise 500ms var(--ease-out) both;
+  animation-delay: calc(200ms + var(--d, 0) * 60ms);
 }
 
 @keyframes landing-rise {
   from {
     opacity: 0;
     transform: translateY(10px);
+  }
+}
+
+/* Landing preview cards land one after another; a stack with data-on="false" waits until it's on screen. */
+.layer {
+  animation: layer-in 500ms var(--ease-out) both;
+  animation-delay: var(--dl, 0ms);
+}
+
+@keyframes layer-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--fx, 0px), var(--fy, 12px));
+  }
+}
+
+.layer-chart {
+  animation: layer-reveal 700ms var(--ease-out) both;
+  animation-delay: calc(var(--dl, 0ms) + 150ms);
+}
+
+@keyframes layer-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.layer-fill {
+  transform-origin: left;
+  animation: layer-fill 600ms var(--ease-out) both;
+  animation-delay: calc(var(--dl, 0ms) + 150ms);
+}
+
+@keyframes layer-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.layer-pace {
+  animation: fade-in 300ms ease-out both;
+  animation-delay: calc(var(--dl, 0ms) + 450ms);
+}
+
+.layer-row {
+  --fx: 0px;
+  --fy: 6px;
+  animation: layer-in 400ms var(--ease-out) both;
+  animation-delay: calc(var(--dl, 0ms) + 150ms + var(--i, 0) * 45ms);
+}
+
+.layer-stack[data-on="false"] :is(.layer, .layer-chart, .layer-fill, .layer-pace, .layer-row) {
+  animation-play-state: paused;
+}
+
+.layer-front > * {
+  transition: transform 200ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .layer-front:hover > * {
+    transform: translateY(-3px);
   }
 }
 
@@ -475,6 +543,18 @@ body,
   .demo-msg {
     transform: none;
   }
+
+  .layer,
+  .layer-chart,
+  .layer-fill,
+  .layer-pace,
+  .layer-row {
+    animation: none;
+  }
+
+  .layer-front > * {
+    transition: none;
+  }
 }
 
 /* Overview: single scrolling column by default, fixed no-scroll dashboard on large, tall-enough windows. */
@@ -517,8 +597,35 @@ body,
   }
 }
 
+.ov-chart {
+  min-height: 14rem;
+}
+
+/* Scrolling layout: the two column wrappers step aside and the boxes stack in DOM order, so Tab
+   order matches what's on screen. */
+.ov-lcol,
+.ov-rcol {
+  display: contents;
+}
+
+/* Recent activity shows each row's category once the card is wide enough for it. */
+.ov-recent-card {
+  container-type: inline-size;
+}
+
+.ov-pill {
+  display: none;
+}
+
+@container (min-width: 22rem) {
+  .ov-pill {
+    display: inline-block;
+  }
+}
+
 .ov-lt130,
 .ov-lt105,
+.ov-narrow,
 .ov-empty-slot {
   display: none;
 }
@@ -533,53 +640,78 @@ body,
   }
 }
 
+/* One fixed screen: greeting over two columns. Left: chart, then Recent activity | budget cards.
+   Right: This month, Insights (its natural height), Investments (the rest). */
 @media (min-width: 1024px) and (min-height: 560px) {
   .ov-grid {
     overflow: hidden;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) 20rem;
-    grid-template-rows: auto auto minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "greet greet"
+      "lcol rcol";
   }
 
-  .ov-kpis,
-  .ov-fresh {
-    grid-column: 1 / -1;
+  .ov-greet {
+    grid-area: greet;
   }
 
-  .ov-balance {
-    grid-column: 1 / 4;
-    flex-direction: row;
-  }
-
-  .ov-balance-chart {
+  .ov-lcol {
+    grid-area: lcol;
+    display: grid;
+    gap: 0.375rem;
     min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-areas:
+      "hero hero"
+      "recent budgets";
+  }
+
+  .ov-hero {
+    grid-area: hero;
+  }
+
+  .ov-recent-card {
+    grid-area: recent;
   }
 
   .ov-budgets {
-    grid-column: 1 / 4;
-    grid-row: 4 / 6;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-area: budgets;
     grid-template-rows: repeat(2, minmax(0, 1fr));
   }
 
-  /* Placeholder outlines only make sense in the fixed 4×2 grid; the scrolling layout skips them. */
+  /* This month keeps its content height; Insights grows to its tallest slide when there's room;
+     Investments takes what's left and scrolls its list. */
+  .ov-rcol {
+    grid-area: rcol;
+    display: grid;
+    gap: 0.375rem;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, auto) minmax(4.5rem, 1fr);
+    container-type: size;
+  }
+
+  .ov-inv-list {
+    flex: 0 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .ov-chart {
+    min-height: 0;
+  }
+
+  /* Placeholder outlines only make sense in the fixed 2×2 grid; the scrolling layout skips them. */
   .ov-empty-slot {
     display: block;
-  }
-
-  .ov-side {
-    grid-column: 4;
-    grid-row: 3 / 6;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .ov-side > article:last-child {
-    min-height: 0;
   }
 
   .ov-recent {
     flex: 0 1 auto;
     min-height: 0;
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .ov-cell {
@@ -604,6 +736,64 @@ body,
     .ov-lt105 {
       display: inline;
     }
+  }
+
+  /* Empty states (new accounts) must fit the bottom row's ~200px at the 560px floor. */
+  .ov-grid [data-slot="empty"] {
+    gap: 0.75rem;
+    padding: 0.75rem;
+  }
+
+  /* Shorter right columns: Biggest spends shows fewer rows, then goes; the Ask Parsel box gives way last. */
+  .ov-biggest li:nth-child(n + 6) {
+    display: none;
+  }
+
+  @container (max-height: 760px) {
+    .ov-biggest li:nth-child(n + 5) {
+      display: none;
+    }
+  }
+
+  @container (max-height: 730px) {
+    .ov-biggest li:nth-child(n + 4) {
+      display: none;
+    }
+  }
+
+  @container (max-height: 700px) {
+    .ov-biggest {
+      display: none;
+    }
+  }
+
+  @container (max-height: 520px) {
+    .ov-ask {
+      display: none;
+    }
+  }
+
+  /* Narrow cards (every width from 1024 to 1280): status moves next to the %, amount reads "spent / limit".
+     Two classes so it beats .ov-lt130 on the "· left" span. */
+  @container (max-width: 200px) {
+    .ov-cell .ov-wide {
+      display: none;
+    }
+
+    .ov-cell .ov-narrow {
+      display: inline;
+    }
+  }
+}
+
+/* Very short fixed screens: Investments would only fit its total, which This month already shows. */
+@media (min-width: 1024px) and (min-height: 560px) and (max-height: 639px) {
+  .ov-rcol {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .ov-invest {
+    display: none;
   }
 }
 

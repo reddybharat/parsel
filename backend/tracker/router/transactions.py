@@ -32,6 +32,10 @@ from tracker.services import (
 logger = get_logger(__name__)
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
+# Bank statements are a few hundred KB; this keeps a wrong or hostile file from
+# being read whole into memory and parsed.
+MAX_IMPORT_BYTES = 10 * 1024 * 1024
+
 
 def _to_response(tx: Transaction) -> TransactionResponse:
     return TransactionResponse(
@@ -216,7 +220,12 @@ async def import_transactions_preview(
     current_user: User = Depends(get_current_user),
 ) -> ImportPreviewResponse:
     t0 = time.perf_counter()
-    content = await file.read()
+    content = await file.read(MAX_IMPORT_BYTES + 1)
+    if len(content) > MAX_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File is larger than {MAX_IMPORT_BYTES // (1024 * 1024)} MB. Bank statements are much smaller; check the file.",
+        )
     result = await preview_transactions_import(
         content,
         user_id=current_user.id,

@@ -1,8 +1,11 @@
-"""Auth register/login and protected-route tests (DB mocked)."""
+"""Auth register/login and protected-route tests (DB mocked, except the password-change token test)."""
 
+from datetime import datetime, timedelta, timezone
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 import uuid
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -466,3 +469,57 @@ def test_change_password_rejects_mismatch():
         headers={"Authorization": "Bearer unused"},
     )
     assert response.status_code == 422
+
+
+def test_register_rejects_password_over_bcrypt_byte_limit():
+    # 44 characters but 84 bytes: bcrypt would raise and the request would 500.
+    long_password = "Aa1!" + "\u00e9" * 40
+    response = client.post(
+        "/auth/register",
+        json=_register_payload(
+            username=f"u{uuid.uuid4().hex[:12]}",
+            email=f"{uuid.uuid4().hex[:12]}@example.com",
+            password=long_password,
+            confirm_password=long_password,
+        ),
+    )
+    assert response.status_code == 422
+    assert "72 bytes" in response.text
+
+
+def test_password_change_signs_out_older_tokens():
+    name = f"u{uuid.uuid4().hex[:12]}"
+    registered = client.post(
+        "/auth/register",
+        json=_register_payload(username=name, email=f"{name}@example.com"),
+    )
+    assert registered.status_code == 201
+    old_token = registered.json()["access_token"]
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {old_token}"}).status_code == 200
+
+    time.sleep(1.1)  # iat has whole-second precision; same-second tokens stay valid by design
+    changed = client.post(
+        "/auth/change-password",
+        headers={"Authorization": f"Bearer {old_token}"},
+        json={
+            "current_password": STRONG_PASSWORD,
+            "new_password": "NewPassword2!",
+            "confirm_password": "NewPassword2!",
+        },
+    )
+    assert changed.status_code == 200
+    new_token = changed.json()["access_token"]
+
+    stale = client.get("/auth/me", headers={"Authorization": f"Bearer {old_token}"})
+    assert stale.status_code == 401
+    assert client.post("/auth/refresh", headers={"Authorization": f"Bearer {old_token}"}).status_code == 401
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {new_token}"}).status_code == 200
+
+
+def test_token_without_iat_is_rejected():
+    token = jwt.encode(
+        {"sub": str(ALICE_ID), "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        os.environ["JWT_SECRET"],
+        algorithm="HS256",
+    )
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401

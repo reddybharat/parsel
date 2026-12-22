@@ -193,6 +193,16 @@ async def test_get_dashboard_overview_merges_portfolio_and_profile_banks():
             return_value=[],
         ) as recent_mock,
         patch(
+            "tracker.services._get_dashboard_biggest",
+            new_callable=AsyncMock,
+            return_value=[],
+        ) as biggest_mock,
+        patch(
+            "tracker.services._get_dashboard_investments",
+            new_callable=AsyncMock,
+            return_value={"previous_total": 0.0, "items": [], "missing": []},
+        ) as investments_mock,
+        patch(
             "tracker.services.bank_service.list_profile_bank_names",
             new_callable=AsyncMock,
             return_value=["SBI", "Kotak", "Slice"],
@@ -235,6 +245,9 @@ async def test_get_dashboard_overview_merges_portfolio_and_profile_banks():
     assert aggregates_mock.await_args.args[0]["month_now_start"] == date(2026, 7, 1)
     recent_mock.assert_awaited_once()
     assert recent_mock.await_args.kwargs["banks"] == ["Kotak"]
+    assert biggest_mock.await_args.kwargs["banks"] == ["Kotak"]
+    assert investments_mock.await_args.kwargs["banks"] == ["Kotak"]
+    assert result["biggest"] == {"items": []}
     portfolio_mock.assert_awaited_once()
     assert portfolio_mock.await_args.kwargs["banks"] == ["Kotak"]
     # Freshness is never bank- or month-filtered.
@@ -478,3 +491,128 @@ async def test_inflow_skips_own_account_transfers():
     assert result["highlights"]["total_inflow"] == 50300.0
     assert result["highlights"]["current_month_investments"] == 8000.0
     assert result["summary"]["current_month_spend"] == 1200.0
+
+
+async def test_recent_activity_shows_latest_rows_up_to_the_focus_month_end():
+    from tracker.services import _get_dashboard_recent
+
+    user_id = uuid.uuid4()
+    user = User(id=user_id, username=f"recent-{user_id}", email=f"{user_id}@example.com", password_hash="x")
+
+    def debit(day: date) -> Transaction:
+        return Transaction(
+            id=uuid.uuid4(), user_id=user_id, amount=100, is_debit=True, category="Dining",
+            bank="SBI", transaction_date=day,
+        )
+
+    async with get_connection() as session:
+        session.add(user)
+        await session.flush()
+        session.add_all([debit(date(2026, 10, 20)), debit(date(2026, 11, 28)), debit(date(2026, 11, 30))])
+
+    try:
+        december = await _get_dashboard_recent(5, _dashboard_bounds(1, date(2026, 12, 1)), user_id=user_id)
+        october = await _get_dashboard_recent(5, _dashboard_bounds(1, date(2026, 10, 1)), user_id=user_id)
+    finally:
+        async with get_connection() as session:
+            await session.execute(delete(Transaction).where(Transaction.user_id == user_id))
+            await session.execute(delete(User).where(User.id == user_id))
+
+    # A month with no rows yet still shows the latest activity before it; a past month never shows later rows.
+    assert [str(row["transaction_date"]) for row in december] == ["2026-11-30", "2026-11-28", "2026-10-20"]
+    assert [str(row["transaction_date"]) for row in october] == ["2026-10-20"]
+
+
+async def _seed(user_id: uuid.UUID, rows: list[tuple]) -> None:
+    """rows: (date, amount, category, bank, description, is_debit)."""
+    user = User(id=user_id, username=f"seed-{user_id}", email=f"{user_id}@example.com", password_hash="x")
+    async with get_connection() as session:
+        session.add(user)
+        await session.flush()
+        session.add_all(
+            Transaction(
+                id=uuid.uuid4(), user_id=user_id, transaction_date=day, amount=amount, category=category,
+                bank=bank, description=description, is_debit=is_debit,
+            )
+            for day, amount, category, bank, description, is_debit in rows
+        )
+
+
+async def _unseed(user_id: uuid.UUID) -> None:
+    async with get_connection() as session:
+        await session.execute(delete(Transaction).where(Transaction.user_id == user_id))
+        await session.execute(delete(User).where(User.id == user_id))
+
+
+async def test_biggest_spends_are_the_months_largest_real_spends():
+    from tracker.services import _get_dashboard_biggest
+
+    user_id = uuid.uuid4()
+    dec = date(2026, 12, 10)
+    await _seed(user_id, [
+        (dec, 500, "Dining", "SBI", "a", True),
+        (dec, 3000, "Groceries", "SBI", "b", True),
+        (dec, 20000, SELF_TRANSFER_CATEGORY, "SBI", "own", True),
+        (dec, 8000, INVESTMENTS_CATEGORY, "SBI", "sip", True),
+        (dec, 1500, WALLET_TOP_UP_CATEGORY, "SBI", "wallet", True),
+        (dec, 2000, "Fuel", "SBI", "c", True),
+        (dec, 100, "Dining", "SBI", "d", True),
+        (dec, 700, "Dining", "SBI", "e", True),
+        (dec, 4000, "Shopping", "HDFC Bank", "f", True),
+        (dec, 90000, "Salary", "SBI", "pay", False),
+        (date(2026, 11, 30), 9999, "Dining", "SBI", "last month", True),
+        (date(2027, 1, 1), 9999, "Dining", "SBI", "next month", True),
+    ])
+    try:
+        bounds = _dashboard_bounds(1, date(2026, 12, 1))
+        every_bank = await _get_dashboard_biggest(bounds, user_id=user_id)
+        sbi_only = await _get_dashboard_biggest(bounds, user_id=user_id, banks=["SBI"])
+    finally:
+        await _unseed(user_id)
+
+    # Investments, own transfers, wallet top-ups and credits never count; neither do other months.
+    assert [row["amount"] for row in every_bank] == [4000, 3000, 2000, 700, 500]
+    assert [row["amount"] for row in sbi_only] == [3000, 2000, 700, 500, 100]
+
+
+async def test_investments_group_by_merchant_and_flag_regular_ones_not_seen_yet():
+    from tracker.services import _get_dashboard_investments
+
+    user_id = uuid.uuid4()
+    inv = INVESTMENTS_CATEGORY
+    await _seed(user_id, [
+        (date(2026, 10, 5), 10000, inv, "HDFC Bank", "ACH-AXIS MF BLUECHIP SIP", True),
+        (date(2026, 10, 7), 2000, inv, "HDFC Bank", "ACH-MIRAE ELSS TAX SAVER", True),
+        (date(2026, 11, 5), 10000, inv, "HDFC Bank", "ACH-AXIS MF BLUECHIP SIP", True),
+        (date(2026, 11, 7), 2000, inv, "HDFC Bank", "ACH-MIRAE ELSS TAX SAVER", True),
+        (date(2026, 11, 9), 5000, inv, "ICICI Bank", "UPI-ZERODHA BROKING 4411", True),
+        (date(2026, 11, 20), 4000, inv, "SBI", "UPI-SMALLCASE ONE OFF", True),
+        (date(2026, 12, 3), 5000, inv, "ICICI Bank", "UPI-ZERODHA BROKING 4411", True),
+        (date(2026, 12, 5), 10000, inv, "HDFC Bank", "ACH-AXIS MF BLUECHIP SIP", True),
+        (date(2026, 12, 16), 3000, inv, "ICICI Bank", "UPI-ZERODHA BROKING 9020", True),
+        (date(2026, 12, 8), 900, "Dining", "HDFC Bank", "ACH-MIRAE ELSS TAX SAVER", True),
+        # Kotak's statement stops at 27 Nov, so its 10th-of-month SIP isn't overdue, just not imported yet.
+        (date(2026, 10, 10), 1500, inv, "Kotak", "NACH-PARAG PARIKH FLEXI SIP", True),
+        (date(2026, 11, 10), 1500, inv, "Kotak", "NACH-PARAG PARIKH FLEXI SIP", True),
+        (date(2026, 11, 27), 300, "Dining", "Kotak", "ZOMATO", True),
+    ])
+    try:
+        bounds = _dashboard_bounds(1, date(2026, 12, 1))
+        current = await _get_dashboard_investments(bounds, user_id=user_id, today=date(2026, 12, 19))
+        past = await _get_dashboard_investments(bounds, user_id=user_id, today=date(2027, 1, 5))
+        hdfc = await _get_dashboard_investments(bounds, user_id=user_id, banks=["HDFC Bank"], today=date(2026, 12, 19))
+    finally:
+        await _unseed(user_id)
+
+    assert [(g["label"], g["count"], g["amount"], g["last_date"]) for g in current["items"]] == [
+        ("ACH-AXIS MF BLUECHIP SIP", 1, 10000, date(2026, 12, 5)),
+        ("UPI-ZERODHA BROKING 9020", 2, 8000, date(2026, 12, 16)),
+    ]
+    assert current["previous_total"] == 22500
+    # Mirae went out on the 7th in Oct and Nov and HDFC's data reaches 8 Dec without it. The one-off
+    # Smallcase buy, the Dining row and Kotak's SIP (data ends before its due date) don't count.
+    assert [(g["label"], g["amount"]) for g in current["missing"]] == [("ACH-MIRAE ELSS TAX SAVER", 2000)]
+    # December is over by January: nothing is "not seen yet" any more.
+    assert past["missing"] == []
+    assert [g["bank"] for g in hdfc["items"]] == ["HDFC Bank"]
+    assert hdfc["previous_total"] == 12000

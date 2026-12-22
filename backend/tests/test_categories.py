@@ -423,20 +423,37 @@ BUDGETABLE_NAMES = ["Dining", "EMI", "Entertainment", "Gifts", "Grocery", "Healt
 @pytest.mark.anyio
 async def test_dashboard_picks_saved_and_flagged(real_user):
     await real_user({})
-    names = BUDGETABLE_NAMES[:8]
+    names = BUDGETABLE_NAMES[:4]
     rows = await set_category_limits(ALICE_ID, {n: 100 for n in BUDGETABLE_NAMES}, names)
     assert {r.name for r in rows if r.on_dashboard} == set(names)
     assert {r.name for r in await list_categories(ALICE_ID) if r.on_dashboard} == set(names)
 
 
 @pytest.mark.anyio
-async def test_dashboard_nine_picks_rejected_and_nothing_written(real_user):
+async def test_dashboard_five_picks_rejected_and_nothing_written(real_user):
     await real_user({})
-    with pytest.raises(ValueError, match="up to 8"):
+    with pytest.raises(ValueError, match="up to 4"):
         await set_category_limits(
-            ALICE_ID, {n: 100 for n in BUDGETABLE_NAMES}, BUDGETABLE_NAMES
+            ALICE_ID, {n: 100 for n in BUDGETABLE_NAMES}, BUDGETABLE_NAMES[:5]
         )
     assert all(r.monthly_limit is None and not r.on_dashboard for r in await list_categories(ALICE_ID))
+
+
+@pytest.mark.anyio
+async def test_dashboard_old_eight_picks_read_and_resave_as_first_four(real_user):
+    saved = ["housing", "dining", "misc", "emi", "gifts", "grocery", "health", "personal"]
+    await real_user({
+        "category_limits": {n: 100 for n in BUDGETABLE_NAMES},
+        "dashboard_categories": saved,
+    })
+    assert {r.name for r in await list_categories(ALICE_ID) if r.on_dashboard} == {
+        "Housing", "Dining", "Misc", "EMI"
+    }
+    await set_category_limits(ALICE_ID, {"Gifts": 50}, None)
+    async with get_connection() as session:
+        preferences = (await session.execute(select(User.preferences).where(User.id == ALICE_ID))).scalar_one()
+    assert preferences["dashboard_categories"] == saved[:4]
+    assert preferences["category_limits"]["Gifts"] == 50
 
 
 @pytest.mark.anyio

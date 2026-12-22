@@ -1,192 +1,254 @@
-"""Insight of the month: fact selection, number guard, template fallback, cache reuse (DB and LLM mocked)."""
+"""Rule-based insights on a real SQLite test database: each rule's minimum, fair windows, incomplete data,
+bank filter, and that every card's numbers match the dashboard and the ledger link behind it."""
 
-from datetime import date, datetime, timezone
+from datetime import date
+from decimal import Decimal
 import os
-from unittest.mock import AsyncMock, patch
 import uuid
 
 import pytest
+from sqlalchemy import delete, update
 
 os.environ.setdefault("JWT_SECRET", "test-secret-key-for-pytest-only!!")
 
-from tracker.insight_service import (
-    build_questions,
-    facts_text,
-    get_monthly_insight,
-    numbers_are_grounded,
-    pick_insight_facts,
-    template_sentence,
-)
+from auth.models import User
+from common.database import get_connection
+from tracker.insight_service import get_monthly_insight
+from tracker.models import Transaction, UserBank
+from tracker.router.transactions import search_transactions
+from tracker.services import _dashboard_bounds, _get_dashboard_aggregates
 
-USER_ID = uuid.UUID("77777777-7777-7777-7777-777777777777")
-SEPT = date(2026, 9, 1)
-GENERATED_AT = datetime(2026, 10, 2, 9, 0, tzinfo=timezone.utc)
+pytestmark = pytest.mark.anyio
 
-ROWS = [
-    {"category": "Dining", "spend": 12000.0, "prev_spend": 8000.0, "txn_count": 14},
-    {"category": "Grocery", "spend": 5000.0, "prev_spend": 4800.0, "txn_count": 9},
-    {"category": "Rent", "spend": 20000.0, "prev_spend": 20000.0, "txn_count": 1},
-]
+DEC_19 = date(2026, 12, 19)
 
 
-def _facts(rows=ROWS):
-    facts = pick_insight_facts(rows, SEPT)
-    facts["top_description"] = "SWIGGY"
-    return facts
+class Ledger:
+    """A throwaway user with profile banks and transactions, removed afterwards."""
+
+    def __init__(self, banks=("HDFC",), preferences=None):
+        self.user = User(
+            id=uuid.uuid4(), username=f"insight-{uuid.uuid4()}", email=f"{uuid.uuid4()}@example.com",
+            password_hash="x", preferences=preferences or {},
+        )
+        self.banks = banks
+        self.txns: list[Transaction] = []
+
+    def add(self, amount, category, day, bank=None, description=None, is_debit=True):
+        self.txns.append(Transaction(
+            id=uuid.uuid4(), user_id=self.user.id, amount=Decimal(str(amount)), is_debit=is_debit,
+            category=category, bank=bank or self.banks[0], transaction_date=day, description=description,
+        ))
+        return self
+
+    async def __aenter__(self):
+        async with get_connection() as session:
+            session.add(self.user)
+            await session.flush()
+            session.add_all([
+                UserBank(id=uuid.uuid4(), user_id=self.user.id, bank=bank, opening_balance=Decimal("0"),
+                         opening_month=date(2026, 1, 1))
+                for bank in self.banks
+            ])
+            session.add_all(self.txns)
+        return self
+
+    async def __aexit__(self, *exc):
+        async with get_connection() as session:
+            await session.execute(delete(Transaction).where(Transaction.user_id == self.user.id))
+            await session.execute(delete(UserBank).where(UserBank.user_id == self.user.id))
+            await session.execute(delete(User).where(User.id == self.user.id))
+
+    async def insights(self, month="2026-11", banks=None, today=DEC_19):
+        result = await get_monthly_insight(self.user.id, month, banks, today=today)
+        return None if result is None else result["insights"]
+
+    async def ledger(self, link):
+        """What the See them link shows: (row count, ₹ total), through the ledger's own search endpoint."""
+        result = await search_transactions(
+            start_date=date.fromisoformat(link["start"]), end_date=date.fromisoformat(link["end"]),
+            q=link.get("q"), category=link.get("category"), payment_method=None, bank=link.get("bank"),
+            is_debit={"debit": True, "credit": False}.get(link.get("direction")),
+            sort_column="transaction_date", sort_desc=True, page=1, page_size=50, current_user=self.user,
+        )
+        return result.total, float(sum(item.amount for item in result.items))
 
 
-def test_pick_insight_facts_takes_largest_absolute_change():
-    facts = _facts()
-    assert facts["category"] == "Dining"
-    assert facts["delta_pct"] == pytest.approx(50.0)
-    assert facts["total_spend"] == 37000.0
-    assert facts["total_prev_spend"] == 32800.0
-    assert facts["month_label"] == "September 2026"
-    assert facts["prev_month_label"] == "August 2026"
-    assert (facts["month_start"], facts["month_end"]) == ("2026-09-01", "2026-09-30")
+def by_kind(cards, kind):
+    return [card for card in cards if card["kind"] == kind]
 
 
-def test_pick_insight_facts_skips_category_with_no_spend_this_month():
-    rows = [
-        *ROWS,
-        {"category": "Travel", "spend": 0.0, "prev_spend": 21306.0, "txn_count": 0},
-    ]
-    facts = _facts(rows)
-    assert facts["category"] == "Dining"
-    assert facts["txn_count"] == 14
-    assert facts["total_prev_spend"] == 54106.0
+def keep_fresh(ledger, *banks, day=date(2026, 12, 18)):
+    """A December row per bank, so November's data counts as complete."""
+    for bank in banks or ledger.banks:
+        ledger.add(50, "Misc", day, bank=bank)
+    return ledger
 
 
-def test_pick_insight_facts_none_without_spend():
-    assert pick_insight_facts([], SEPT) is None
-    assert pick_insight_facts([{"category": "Dining", "spend": 0.0, "prev_spend": 50.0, "txn_count": 0}], SEPT) is None
+async def test_category_change_names_the_one_big_payment_and_link_shows_the_same_rows():
+    ledger = Ledger()
+    for amount in (2000, 1900, 2000):
+        ledger.add(amount, "Dining", date(2026, 10, 10))
+    for amount in (1600, 2300, 2300, 2200):
+        ledger.add(amount, "Dining", date(2026, 11, 12))
+    keep_fresh(ledger)
+    async with ledger:
+        (card,) = by_kind(await ledger.insights(), "Change")
+        assert card["sentence"] == "Dining ₹8,400 in Nov, up 42% from ₹5,900 in Oct, mostly one ₹2,300 payment."
+        assert card["basis"] == "All banks · 4 transactions · Nov vs Oct"
+        assert await ledger.ledger(card["link"]) == (4, 8400.0)
 
 
-def test_new_category_has_no_delta_and_template_says_so():
-    facts = _facts([{"category": "Gifts", "spend": 900.0, "prev_spend": 0.0, "txn_count": 2}])
-    assert facts["delta_pct"] is None
-    assert template_sentence(facts) == "Gifts spending was ₹900 in September 2026, with no spend in August 2026."
+async def test_change_just_below_the_minimum_shows_nothing():
+    ledger = Ledger().add(5000, "Dining", date(2026, 10, 10)).add(5990, "Dining", date(2026, 11, 10))
+    keep_fresh(ledger)
+    async with ledger:
+        assert await ledger.insights() == []
 
 
-def test_template_sentence_uses_indian_grouping_and_direction():
-    facts = _facts([{"category": "Dining", "spend": 123456.0, "prev_spend": 200000.0, "txn_count": 3}])
-    assert template_sentence(facts) == (
-        "Dining spending was ₹1,23,456 in September 2026, down 38% from ₹2,00,000 in August 2026."
-    )
+async def test_change_needs_the_percent_minimum_too():
+    # +₹1,500 clears the rupee minimum but is only 15%.
+    ledger = Ledger().add(10000, "Rent", date(2026, 10, 1)).add(11500, "Rent", date(2026, 11, 1))
+    keep_fresh(ledger)
+    async with ledger:
+        assert by_kind(await ledger.insights(), "Change") == []
 
 
-def test_template_sentence_passes_its_own_number_guard():
-    facts = _facts()
-    assert numbers_are_grounded(template_sentence(facts), facts)
+async def test_month_in_progress_compares_the_same_days_of_last_month():
+    ledger = Ledger()
+    ledger.add(4000, "Dining", date(2026, 11, 10)).add(4400, "Dining", date(2026, 11, 25))
+    ledger.add(5200, "Dining", date(2026, 12, 10)).add(50, "Misc", date(2026, 12, 17))
+    async with ledger:
+        (card,) = by_kind(await ledger.insights(month="2026-12"), "Change")
+        assert card["sentence"] == "Dining ₹5,200 by 17 Dec, up 30% from ₹4,000 by 17 Nov."
+        assert "1–17 Dec vs 1–17 Nov" in card["basis"]
 
 
-def test_number_guard_rejects_invented_numbers_and_empty_text():
-    facts = _facts()
-    assert numbers_are_grounded("Dining rose 50% to ₹12,000 in September 2026.", facts)
-    assert not numbers_are_grounded("Dining rose 63% to ₹12,000 in September 2026.", facts)
-    assert not numbers_are_grounded("Dining rose to about 12k.", facts)
-    assert not numbers_are_grounded("   ", facts)
+async def test_bank_without_this_months_statement_hides_comparisons_but_not_budgets():
+    ledger = Ledger(banks=("HDFC", "SBI"), preferences={"category_limits": {"shopping": 6000}})
+    ledger.add(3000, "Dining", date(2026, 11, 5), bank="HDFC").add(900, "Grocery", date(2026, 11, 30), bank="SBI")
+    ledger.add(9000, "Dining", date(2026, 12, 3), bank="HDFC").add(6600, "Shopping", date(2026, 12, 4), bank="HDFC")
+    ledger.add(50, "Misc", date(2026, 12, 18), bank="HDFC")
+    async with ledger:
+        cards = await ledger.insights(month="2026-12")
+        assert [card["kind"] for card in cards] == ["Budget", "Data"]
+        assert cards[0]["sentence"] == "Shopping is ₹600 over its ₹6,000 budget so far."
+        assert cards[1]["sentence"] == (
+            "SBI data ends 30 Nov. Import its December statement to compare December with November."
+        )
+        assert cards[1]["action"] == "import"
 
 
-def test_facts_text_contains_every_number_the_llm_may_use():
-    text = facts_text(_facts())
-    for expected in ("₹12,000", "₹8,000", "14 transactions", "up 50%", "₹37,000", "SWIGGY"):
-        assert expected in text
+async def test_a_bank_with_no_activity_last_month_does_not_block_comparisons():
+    ledger = Ledger(banks=("HDFC", "SBI"))
+    ledger.add(100, "Misc", date(2026, 9, 1), bank="SBI")
+    ledger.add(2000, "Dining", date(2026, 10, 5), bank="HDFC").add(5000, "Dining", date(2026, 11, 5), bank="HDFC")
+    keep_fresh(ledger, "HDFC")
+    async with ledger:
+        assert len(by_kind(await ledger.insights(), "Change")) == 1
 
 
-def test_questions_name_the_absolute_month_never_this_month():
-    questions = build_questions(_facts())
-    assert len(questions) == 3
-    assert all("September 2026" in question for question in questions)
-    assert all("this month" not in question.lower() for question in questions)
-    assert questions[0] == "Why was Dining up in September 2026?"
+async def test_a_bank_switched_off_in_settings_does_not_block_comparisons():
+    ledger = Ledger(banks=("HDFC", "SBI"))
+    ledger.add(2000, "Dining", date(2026, 10, 5), bank="HDFC").add(5000, "Dining", date(2026, 11, 5), bank="HDFC")
+    ledger.add(300, "Misc", date(2026, 10, 2), bank="SBI")
+    keep_fresh(ledger, "HDFC")
+    async with ledger:
+        assert by_kind(await ledger.insights(), "Data")
+        async with get_connection() as session:
+            await session.execute(
+                update(UserBank).where(UserBank.user_id == ledger.user.id, UserBank.bank == "SBI").values(is_active=False)
+            )
+        cards = await ledger.insights()
+        assert by_kind(cards, "Data") == [] and len(by_kind(cards, "Change")) == 1
 
 
-def _patch_db(*, cached, fingerprint=("5:2026-09-30T00:00:00", 4), rows=ROWS):
-    return (
-        patch("tracker.insight_service._load_fingerprint", new=AsyncMock(return_value=fingerprint)),
-        patch("tracker.insight_service._load_cached", new=AsyncMock(return_value=cached)),
-        patch("tracker.insight_service._load_spend_rows", new=AsyncMock(return_value=rows)),
-        patch("tracker.insight_service._load_top_description", new=AsyncMock(return_value="SWIGGY")),
-        patch("tracker.insight_service._store", new=AsyncMock(return_value=GENERATED_AT)),
-    )
+async def test_bank_filter_counts_only_that_bank_and_hides_budgets():
+    ledger = Ledger(banks=("HDFC", "SBI"), preferences={"category_limits": {"dining": 1000}})
+    ledger.add(2000, "Dining", date(2026, 10, 5), bank="HDFC").add(4000, "Dining", date(2026, 11, 5), bank="HDFC")
+    ledger.add(9000, "Dining", date(2026, 11, 6), bank="SBI").add(9000, "Dining", date(2026, 10, 6), bank="SBI")
+    keep_fresh(ledger)
+    async with ledger:
+        everything = await ledger.insights()
+        assert by_kind(everything, "Budget")
+        cards = await ledger.insights(banks=["HDFC"])
+        assert by_kind(cards, "Budget") == []
+        (card,) = by_kind(cards, "Change")
+        assert card["sentence"] == "Dining ₹4,000 in Nov, up 100% from ₹2,000 in Oct."
+        assert card["basis"].startswith("HDFC · ")
+        assert card["link"]["bank"] == "HDFC"
+        assert await ledger.ledger(card["link"]) == (1, 4000.0)
 
 
-@pytest.mark.anyio
-async def test_cached_insight_is_reused_when_fingerprint_matches():
-    cached = {
-        "fingerprint": "5:2026-09-30T00:00:00",
-        "sentence": "Cached sentence.",
-        "facts": _facts(),
-        "questions": ["Q?"],
-        "generated_at": GENERATED_AT,
-    }
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=cached)
-    with fingerprint, load_cached, load_rows as rows_mock, load_top, store as store_mock, patch(
-        "tracker.insight_service.ainvoke_with_retry", new=AsyncMock()
-    ) as llm_mock:
-        result = await get_monthly_insight(USER_ID, "2026-09")
-
-    assert result["sentence"] == "Cached sentence."
-    assert result["questions"] == ["Q?"]
-    rows_mock.assert_not_awaited()
-    llm_mock.assert_not_awaited()
-    store_mock.assert_not_awaited()
+async def test_budget_over_matches_the_ledger():
+    ledger = Ledger(preferences={"category_limits": {"shopping": 6000}})
+    for amount in (3000, 2800, 2000):
+        ledger.add(amount, "Shopping", date(2026, 11, 8))
+    keep_fresh(ledger)
+    async with ledger:
+        (card,) = by_kind(await ledger.insights(), "Budget")
+        assert card["sentence"] == "Shopping is ₹1,800 over its ₹6,000 budget."
+        assert await ledger.ledger(card["link"]) == (3, 7800.0)
 
 
-@pytest.mark.anyio
-async def test_changed_fingerprint_regenerates_and_stores_llm_sentence():
-    cached = {
-        "fingerprint": "old",
-        "sentence": "Stale.",
-        "facts": {},
-        "questions": [],
-        "generated_at": GENERATED_AT,
-    }
-    reply = AsyncMock(return_value=type("R", (), {"content": "Dining rose 50% to ₹12,000 in September 2026."})())
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=cached)
-    with fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
-        "tracker.insight_service.get_llm"
-    ), patch("tracker.insight_service.ainvoke_with_retry", new=reply):
-        result = await get_monthly_insight(USER_ID, "2026-09")
-
-    assert result["sentence"] == "Dining rose 50% to ₹12,000 in September 2026."
-    assert result["facts"]["category"] == "Dining"
-    assert result["facts"]["top_description"] == "SWIGGY"
-    store_mock.assert_awaited_once()
-    assert store_mock.await_args.args[2] == "5:2026-09-30T00:00:00"
+async def test_vs_average_and_trend_match_the_dashboard():
+    ledger = Ledger()
+    for month, transport, other in ((8, 900, 43700), (9, 1950, 49350), (10, 2950, 41700), (11, 4000, 34420)):
+        ledger.add(transport, "Transportation", date(2026, month, 3)).add(other, "Rent", date(2026, month, 1))
+    ledger.add(25000, "Investments", date(2026, 11, 2))
+    keep_fresh(ledger)
+    async with ledger:
+        cards = await ledger.insights()
+        (average,) = by_kind(cards, "vs average")
+        assert average["sentence"] == "₹38,420 spent in Nov, 18% below your Aug–Oct average of ₹46,850."
+        aggregates = await _get_dashboard_aggregates(
+            _dashboard_bounds(1, date(2026, 11, 1)), 1, user_id=ledger.user.id
+        )
+        assert aggregates["summary"]["current_month_spend"] == 38420.0
+        (trend,) = by_kind(cards, "Trend")
+        assert trend["sentence"] == "Transportation rose 3 months in a row: ₹900 → ₹1,950 → ₹2,950 → ₹4,000."
+        assert await ledger.ledger(trend["link"]) == (4, 9800.0)
 
 
-@pytest.mark.anyio
-async def test_ungrounded_llm_sentence_falls_back_to_template_and_is_cached():
-    reply = AsyncMock(return_value=type("R", (), {"content": "Dining jumped 99% to ₹12,000."})())
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=None)
-    with fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
-        "tracker.insight_service.get_llm"
-    ), patch("tracker.insight_service.ainvoke_with_retry", new=reply):
-        result = await get_monthly_insight(USER_ID, "2026-09")
-
-    assert result["sentence"] == template_sentence(result["facts"])
-    store_mock.assert_awaited_once()
+async def test_history_cards_need_every_earlier_month():
+    ledger = Ledger()
+    for month, transport in ((9, 1950), (10, 2950), (11, 4000)):
+        ledger.add(transport, "Transportation", date(2026, month, 3))
+    keep_fresh(ledger)
+    async with ledger:
+        cards = await ledger.insights()
+        assert by_kind(cards, "vs average") == [] and by_kind(cards, "Trend") == []
 
 
-@pytest.mark.anyio
-async def test_llm_error_falls_back_to_template_and_is_cached():
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(cached=None)
-    with fingerprint, load_cached, load_rows, load_top, store as store_mock, patch(
-        "tracker.insight_service.get_llm", side_effect=RuntimeError("GROQ_API_KEY is not set")
-    ):
-        result = await get_monthly_insight(USER_ID, "2026-09")
+async def test_top_merchant_needs_five_and_matches_the_ledger_search():
+    ledger = Ledger()
+    for day in range(1, 6):
+        ledger.add(200 + day, "Dining", date(2026, 11, day), description=f"UPI/DR/88{day}/SWIGGY/YESB")
+    ledger.add(300, "Dining", date(2026, 11, 9), description="SWIGGY REFUND", is_debit=False)
+    keep_fresh(ledger)
+    async with ledger:
+        (card,) = by_kind(await ledger.insights(), "Merchant")
+        assert card["sentence"] == "5 Swiggy transactions in Nov, ₹1,015 in total."
+        assert await ledger.ledger(card["link"]) == (5, 1015.0)
 
-    assert result["sentence"] == template_sentence(result["facts"])
-    store_mock.assert_awaited_once()
+    fewer = Ledger()
+    for day in range(1, 5):
+        fewer.add(200, "Dining", date(2026, 11, day), description="SWIGGY ORDER")
+    keep_fresh(fewer)
+    async with fewer:
+        assert by_kind(await fewer.insights(), "Merchant") == []
 
 
-@pytest.mark.anyio
-async def test_month_without_transactions_returns_none():
-    fingerprint, load_cached, load_rows, load_top, store = _patch_db(
-        cached=None, fingerprint=("2:2026-08-30T00:00:00", 0)
-    )
-    with fingerprint, load_cached as cached_mock, load_rows, load_top, store:
-        assert await get_monthly_insight(USER_ID, "2026-09") is None
-    cached_mock.assert_not_awaited()
+async def test_questions_only_when_parsel_ai_is_on():
+    rows = lambda ledger: keep_fresh(ledger.add(2000, "Dining", date(2026, 10, 5)).add(5000, "Dining", date(2026, 11, 5)))
+    async with rows(Ledger()) as off:
+        (card,) = await off.insights()
+        assert card["question"] is None
+    async with rows(Ledger(preferences={"ai": {"enabled": True, "model": "qwen3.5:4b"}})) as on:
+        (card,) = await on.insights()
+        assert card["question"] == "What were my biggest Dining transactions in November 2026?"
+
+
+async def test_month_without_transactions_is_none():
+    async with keep_fresh(Ledger()) as ledger:
+        assert await ledger.insights(month="2026-11") is None

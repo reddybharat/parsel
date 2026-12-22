@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Upload } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { EmptyState } from "../components/feedback/EmptyState";
 import { LoadingState } from "../components/feedback/LoadingState";
@@ -162,7 +162,10 @@ export function AddPage({
   const [pickedBank, setImportBank] = useState("");
   const [addBankOpen, setAddBankOpen] = useState(false);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
-  const importBank = pickedBank || (banks.length === 1 ? banks[0] : "");
+  // The Overview's per-bank Import links preselect a bank with ?bank=; anything not in the profile is ignored.
+  const [searchParams] = useSearchParams();
+  const linkedBank = banks.find((bank) => bank === searchParams.get("bank")) ?? "";
+  const importBank = pickedBank || linkedBank || (banks.length === 1 ? banks[0] : "");
   const [filePassword, setFilePassword] = useState("");
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);

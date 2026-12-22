@@ -3,7 +3,7 @@ Pydantic models for the tracker. All monetary values in INR (₹).
 """
 
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 from pydantic.config import ConfigDict
@@ -263,6 +263,31 @@ class DashboardRecentResponse(BaseModel):
     items: list[DashboardRecentItem]
 
 
+class DashboardInvestmentGroup(BaseModel):
+    """Investments debits to one merchant in the focus month."""
+
+    label: str
+    bank: Optional[str] = None
+    count: int
+    amount: float
+    last_date: date
+
+
+class DashboardMissingInvestment(BaseModel):
+    """Paid in each of the two months before; nothing yet this month."""
+
+    label: str
+    bank: Optional[str] = None
+    amount: float
+    last_date: date
+
+
+class DashboardInvestmentsResponse(BaseModel):
+    previous_total: float = 0.0
+    items: list[DashboardInvestmentGroup] = Field(default_factory=list)
+    missing: list[DashboardMissingInvestment] = Field(default_factory=list)
+
+
 class DashboardTopCategory(BaseModel):
     category: Optional[str] = None
     spend: float = 0.0
@@ -302,21 +327,30 @@ class DashboardCategorySpendResponse(BaseModel):
     items: list[DashboardCategorySpendItem]
 
 
-class MonthlyInsightFacts(BaseModel):
-    category: str
-    txn_count: int
-    month_start: date
-    month_end: date
-    spend: float
-    prev_spend: float
-    delta_pct: Optional[float] = None
+class InsightLink(BaseModel):
+    """Ledger filters that bring back the rows a card counted."""
+
+    start: Optional[date] = None
+    end: Optional[date] = None
+    category: Optional[str] = None
+    bank: Optional[str] = None
+    q: Optional[str] = None
+    direction: Optional[Literal["debit", "credit"]] = None
+
+
+class InsightCard(BaseModel):
+    kind: str
+    sentence: str
+    basis: str
+    txn_count: int = 0
+    link: Optional[InsightLink] = None
+    action: Literal["ledger", "import"] = "ledger"
+    question: Optional[str] = None
+    warn: bool = False
 
 
 class MonthlyInsightResponse(BaseModel):
-    sentence: str
-    facts: MonthlyInsightFacts
-    questions: list[str]
-    generated_at: datetime
+    insights: list[InsightCard]
 
 
 class BankFreshness(BaseModel):
@@ -329,6 +363,8 @@ class DashboardOverviewResponse(BaseModel):
     summary: DashboardSummaryResponse
     trend: DashboardTrendResponse
     recent: DashboardRecentResponse
+    biggest: DashboardRecentResponse = Field(default_factory=lambda: DashboardRecentResponse(items=[]))
+    investments: DashboardInvestmentsResponse = Field(default_factory=DashboardInvestmentsResponse)
     highlights: DashboardHighlightsResponse
     daily_spend: DashboardDailySpendResponse
     category_spend: DashboardCategorySpendResponse

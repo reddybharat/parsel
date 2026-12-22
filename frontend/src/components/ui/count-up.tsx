@@ -53,12 +53,14 @@ export function CountUp({
   value,
   format,
   delay,
+  duration,
   once = true,
 }: {
   value: number;
   format: (value: number) => string;
   delay?: number;
+  duration?: number;
   once?: boolean;
 }): JSX.Element {
-  return <>{format(useCountUp(value, { delay, once }))}</>;
+  return <>{format(useCountUp(value, { delay, once, duration }))}</>;
 }

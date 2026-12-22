@@ -15,6 +15,7 @@ from auth.deps import get_current_user
 from auth.router import router as auth_router
 from chat.router.chat import router as chat_router
 from common.database import init_database
+from common.logger import get_logger
 from tracker.router.config import router as config_router
 from tracker.router.categories import router as categories_router
 from tracker.router.banks import router as banks_router
@@ -22,6 +23,7 @@ from tracker.router.dashboard import router as dashboard_router
 from tracker.router.transactions import router as transactions_router
 
 load_dotenv()
+logger = get_logger(__name__)
 
 cors_origins = [
     origin.strip()
@@ -38,6 +40,8 @@ _is_production = os.getenv("ENV", "").strip().lower() == "production"
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     init_database()
+    if os.getenv("GROQ_API_KEY"):
+        logger.warning("GROQ_API_KEY is set but ignored; Ask Parsel runs on Ollama now.")
     yield
 
 
