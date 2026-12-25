@@ -492,7 +492,7 @@ export function ChatPage() {
       <section className="flex h-full min-h-0 w-full max-w-content flex-col rounded-none border-x border-parsel-border bg-parsel-surface shadow-none">
         <header className="flex shrink-0 items-center justify-between gap-4 border-b border-parsel-border px-6 py-2 md:px-8">
           <div className="flex min-w-0 items-baseline gap-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-parsel-primary">Ask Parsel</p>
+            <h1 className="text-xs font-semibold uppercase tracking-[0.08em] text-parsel-primary">Ask Parsel</h1>
             <span className="text-[11px] text-parsel-muted">your ledger</span>
           </div>
           <div className="flex min-w-0 items-center gap-2">
