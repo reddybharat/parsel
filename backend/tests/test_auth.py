@@ -1,4 +1,4 @@
-"""Auth register/login and protected-route tests (DB mocked, except the password-change token test)."""
+"""Auth register/login and protected-route tests (DB mocked, except the password-change token and reset tests)."""
 
 from datetime import datetime, timedelta, timezone
 import time
@@ -15,6 +15,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret-key-for-pytest-only!!")
 
 from auth.deps import get_current_user
 from auth.models import User
+from auth.reset_password import main as reset_password_main
 from auth.security import create_access_token, hash_password, verify_password
 from auth.service import (
     AccountInactiveError,
@@ -523,3 +524,67 @@ def test_token_without_iat_is_rejected():
         algorithm="HS256",
     )
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def _register_new_account() -> tuple[str, str]:
+    """Register in the test database; returns (username, access token)."""
+    name = f"u{uuid.uuid4().hex[:12]}"
+    response = client.post(
+        "/auth/register",
+        json=_register_payload(username=name, email=f"{name}@example.com"),
+    )
+    assert response.status_code == 201
+    return name, response.json()["access_token"]
+
+
+def _login_status(login: str, password: str) -> int:
+    return client.post("/auth/login", json={"login": login, "password": password}).status_code
+
+
+def _type_into_reset(monkeypatch, login: str, *passwords: str) -> None:
+    typed = iter(passwords)
+    monkeypatch.setattr("builtins.input", lambda _prompt: login)
+    monkeypatch.setattr("auth.reset_password.getpass", lambda _prompt: next(typed))
+
+
+@pytest.mark.parametrize("login_suffix", ["", "@example.com"])
+def test_reset_password_script(monkeypatch, login_suffix):
+    name, old_token = _register_new_account()
+    time.sleep(1.1)  # iat has whole-second precision; same-second tokens stay valid by design
+    new_password = "NewPassword2!"
+    # Weak, then mismatched, then accepted: the script asks again instead of saving.
+    _type_into_reset(
+        monkeypatch, name.upper() + login_suffix, "weak", new_password, "Different3!", new_password, new_password
+    )
+
+    assert reset_password_main() == 0
+
+    assert _login_status(name, STRONG_PASSWORD) == 401
+    assert _login_status(name, new_password) == 200
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {old_token}"}).status_code == 401
+
+
+def test_reset_password_script_unknown_account(monkeypatch, capsys):
+    _type_into_reset(monkeypatch, "nobody_here", "NewPassword2!", "NewPassword2!")
+    assert reset_password_main() == 1
+    assert "No account with that username or email." in capsys.readouterr().out
+
+
+def test_reset_password_script_cancel_changes_nothing(monkeypatch, capsys):
+    name, _ = _register_new_account()
+
+    def press_ctrl_c(_prompt: str) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", lambda _prompt: name)
+    monkeypatch.setattr("auth.reset_password.getpass", press_ctrl_c)
+    assert reset_password_main() == 1
+    assert "Nothing changed" in capsys.readouterr().out
+    assert _login_status(name, STRONG_PASSWORD) == 200
+
+
+def test_reset_password_script_missing_database(monkeypatch, tmp_path):
+    missing = tmp_path / "missing.db"
+    monkeypatch.setenv("DATABASE_PATH", str(missing))
+    assert reset_password_main() == 1
+    assert not missing.exists()

@@ -8,8 +8,10 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.models import User
+from auth.schemas import validate_password_strength
 from auth.security import hash_password, verify_password
 from common.database import get_connection, get_readonly_connection
 
@@ -33,6 +35,10 @@ class InvalidCredentialsError(Exception):
 
 
 class AccountInactiveError(Exception):
+    pass
+
+
+class AccountNotFoundError(Exception):
     pass
 
 
@@ -90,16 +96,27 @@ async def register_user(username: str, email: str, password: str) -> User:
         raise _integrity_conflict(exc) from exc
 
 
+async def _find_by_login(session: AsyncSession, login: str) -> User | None:
+    """Look up by username or email (case-insensitive)."""
+    normalized = login.strip().lower()
+    result = await session.execute(
+        select(User).where(or_(User.username == normalized, User.email == normalized))
+    )
+    return result.scalar_one_or_none()
+
+
+def _set_password(user: User, new_password: str) -> None:
+    """Also signs out every session issued before now (see auth.deps)."""
+    user.password_hash = hash_password(new_password)
+    user.password_changed_at = datetime.now(timezone.utc)
+    user.updated_at = datetime.now(timezone.utc)
+    user.version_no = int(user.version_no or 0) + 1
+
+
 async def authenticate_user(login: str, password: str) -> User:
     """Authenticate by username or email (case-insensitive) plus password."""
-    normalized = login.strip().lower()
     async with get_connection() as session:
-        result = await session.execute(
-            select(User).where(
-                or_(User.username == normalized, User.email == normalized)
-            )
-        )
-        user = result.scalar_one_or_none()
+        user = await _find_by_login(session, login)
         if user is None or not verify_password(password, user.password_hash):
             raise InvalidCredentialsError("Invalid username/email or password.")
         if not user.is_active:
@@ -132,10 +149,22 @@ async def change_password(
         if not verify_password(current_password, user.password_hash):
             raise InvalidCredentialsError("Current password is incorrect.")
 
-        user.password_hash = hash_password(new_password)
-        user.password_changed_at = datetime.now(timezone.utc)
-        user.updated_at = datetime.now(timezone.utc)
-        user.version_no = int(user.version_no or 0) + 1
+        _set_password(user, new_password)
+        await session.flush()
+        await session.refresh(user)
+        return user
+
+
+async def reset_password(login: str, new_password: str) -> User:
+    """Set a password without the current one. Only for the local reset script; never expose over HTTP."""
+    validate_password_strength(new_password)
+    async with get_connection() as session:
+        user = await _find_by_login(session, login)
+        if user is None:
+            raise AccountNotFoundError("No account with that username or email.")
+        if not user.is_active:
+            raise AccountInactiveError("Account is disabled.")
+        _set_password(user, new_password)
         await session.flush()
         await session.refresh(user)
         return user

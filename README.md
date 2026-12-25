@@ -138,6 +138,12 @@ Yes. Each account sees only its own transactions, budgets and chats.
 </details>
 
 <details>
+<summary><strong>I forgot my password.</strong></summary>
+
+Run the reset script on the computer Parsel is on: double-click `run-parsel\windows\reset-password.bat` (Windows) or `run-parsel/macos/reset-password.command` (Mac), or run `bash run-parsel/linux/reset-password.sh`. It asks for your username or email and a new password. Your data is kept, and every open session is signed out.
+</details>
+
+<details>
 <summary><strong>How do I back up my data?</strong></summary>
 
 Copy `data/parsel.db`. Setup also keeps a backup before every database upgrade. See [Backups](migrations/README.md#backups); coming from the old PostgreSQL version, see [Moving from Postgres](migrations/README.md#moving-from-postgres).
