@@ -91,13 +91,14 @@ npm run build
 
 If you serve `frontend/dist` yourself, proxy `/api` to the backend the way Vite does in development, or set `VITE_API_BASE_URL` at build time.
 
-## What the setup and start scripts do
+## What the scripts do
 
-Everything is in [`run-parsel/`](../run-parsel/): one folder per OS with a `setup` and a `start` script, plus two Python helpers they share.
+Everything is in [`run-parsel/`](../run-parsel/): one folder per OS with a `setup`, a `start` and a `reset-password` script, plus two Python helpers they share.
 
 | Script | What it does |
 |---|---|
 | `windows/setup.bat`, `macos/setup.command`, `linux/setup.sh` | Install and update in one, safe to re-run. `[0/6]` pulls the latest `release` code if this is a Git copy, then restarts itself; `[1/6]`–`[2/6]` find or install Python 3.11+ and Node.js 18+; `[3/6]` creates `venv` and installs backend packages; `[4/6]` runs `npm install`; `[5/6]` runs `configure.py`; `[6/6]` offers to install Ollama and download `qwen3.5:4b` (a failure here never fails setup) |
 | `windows/start.bat`, `macos/start.command`, `linux/start.sh` | Starts Ollama (if installed) and the backend (port 8000) in the background and the frontend (port 5173) in the window, then opens your browser. Closing the window stops both. Tells you to run setup first if it hasn't been run |
+| `windows/reset-password.bat`, `macos/reset-password.command`, `linux/reset-password.sh` | Forgot-password reset: runs `python -m auth.reset_password` from `backend/`, which asks for a username or email and a new password, then signs out every existing session. There is no HTTP endpoint for it |
 | `configure.py` | Writes `backend/.env` with a random `JWT_SECRET`, only if the file doesn't exist yet, then creates or upgrades the database (backing it up first) |
 | `open_browser.py` | Waits until port 5173 answers, then opens [http://localhost:5173](http://localhost:5173) |

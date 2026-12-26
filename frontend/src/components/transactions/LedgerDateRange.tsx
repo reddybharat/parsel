@@ -120,10 +120,10 @@ export function LedgerDateRange({
         <Button
           variant="outline"
           size="sm"
-          className="h-8 gap-2 border-parsel-border px-2.5 text-xs font-normal text-parsel-text"
+          className="h-8 gap-2 border-parsel-primary px-2.5 text-xs font-normal text-parsel-text hover:border-parsel-primary"
         >
           <CalendarRange className="text-parsel-muted" />
-          <span className="whitespace-nowrap tabular-nums">{label}</span>
+          <span className="whitespace-nowrap font-medium tabular-nums">{label}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-0">

@@ -299,6 +299,7 @@ export function SearchPage() {
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col gap-1.5">
+      <h1 className="sr-only">Ledger</h1>
       {actionError ? (
         <StatusAlert
           variant="error"

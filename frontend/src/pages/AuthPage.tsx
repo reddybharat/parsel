@@ -16,6 +16,7 @@ type Mode = "login" | "register";
 const ERROR_ID = "auth-error";
 const USERNAME_HINT_ID = "username-hint";
 const PASSWORD_RULES_ID = "password-rules";
+const RESET_HELP_ID = "reset-help";
 const DEFAULT_NEXT = "/overview";
 
 /** The ?next= path to open after sign-in; same-site paths only ("//host", "/\\host" and tab tricks leave the app). */
@@ -24,6 +25,17 @@ function safeNext(requested: string | null): string {
 }
 const FIELD = "mb-4 grid gap-1.5";
 const ALT_LINK = "tlink font-semibold text-parsel-primary";
+
+/** How to run the local reset script on this computer's OS. */
+function resetScript(): { action: string; command: string } {
+  if (/Win/.test(navigator.userAgent)) {
+    return { action: "double-click", command: "run-parsel\\windows\\reset-password.bat" };
+  }
+  if (/Mac/.test(navigator.userAgent)) {
+    return { action: "double-click", command: "run-parsel/macos/reset-password.command" };
+  }
+  return { action: "run", command: "bash run-parsel/linux/reset-password.sh" };
+}
 
 /** Opens to its content's own height. Closed content is hidden from assistive tech; callers disable its inputs. */
 function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
@@ -99,6 +111,20 @@ function PasswordRules({ password }: { password: string }) {
   );
 }
 
+function ResetHelp() {
+  const { action, command } = resetScript();
+  return (
+    <div className="mb-4 grid gap-2 border border-parsel-border bg-parsel-soft p-3 text-xs text-parsel-muted">
+      <p className="text-[13px] font-semibold text-parsel-text">Reset it on this computer</p>
+      <p>Parsel has no email server, so there's no reset link. In your Parsel folder, {action}:</p>
+      <code className="border border-parsel-border bg-parsel-surface px-2 py-1.5 text-parsel-text [overflow-wrap:anywhere]">
+        {command}
+      </code>
+      <p>It asks for your username or email and a new password. Your transactions and settings are kept.</p>
+    </div>
+  );
+}
+
 /** Sign in and Register share one card and morph in place: extra fields open to their height, the title crossfades. */
 export function AuthPage({ mode }: { mode: Mode }) {
   const { isAuthenticated, login, register } = useAuth();
@@ -112,6 +138,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resetHelpOpen, setResetHelpOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const [errorMode, setErrorMode] = useState<Mode>(mode);
@@ -254,7 +281,20 @@ export function AuthPage({ mode }: { mode: Mode }) {
               </div>
             </Collapse>
             <div className={FIELD}>
-              <FieldLabel htmlFor="password">Password</FieldLabel>
+              <div className="flex items-baseline justify-between gap-3">
+                <FieldLabel htmlFor="password">Password</FieldLabel>
+                {isRegister ? null : (
+                  <button
+                    type="button"
+                    className={cn(ALT_LINK, "text-xs")}
+                    aria-expanded={resetHelpOpen}
+                    aria-controls={RESET_HELP_ID}
+                    onClick={() => setResetHelpOpen((v) => !v)}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
               <PasswordInput
                 id="password"
                 autoComplete={isRegister ? "new-password" : "current-password"}
@@ -268,6 +308,11 @@ export function AuthPage({ mode }: { mode: Mode }) {
               />
               <Collapse open={isRegister}>
                 <PasswordRules password={password} />
+              </Collapse>
+            </div>
+            <div id={RESET_HELP_ID}>
+              <Collapse open={!isRegister && resetHelpOpen}>
+                <ResetHelp />
               </Collapse>
             </div>
             <Collapse open={isRegister}>

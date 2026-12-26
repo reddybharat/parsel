@@ -14,10 +14,11 @@ Parsel is a local app: a FastAPI backend and a React frontend running on the use
 
 The API is stateless and directly calls feature services.
 
-Scripts for non-developers live in `run-parsel/<os>/` (`windows`, `macos`, `linux`; see [Get started](README.md#get-started) and [docs/development.md](docs/development.md#what-the-setup-and-start-scripts-do)):
+Scripts for non-developers live in `run-parsel/<os>/` (`windows`, `macos`, `linux`; see [Get started](README.md#get-started) and [docs/development.md](docs/development.md#what-the-scripts-do)):
 
 - `setup`: install and update in one. Pulls the `release` branch (`git pull --ff-only`, then restarts itself so the shell never runs a half-replaced file), installs missing Python 3.11+ and Node.js 18+ (winget / Homebrew / apt), installs packages, then runs `run-parsel/configure.py`: writes `backend/.env` only if missing, and calls `init_database()`. Last, an optional `[y/N]` step installs Ollama (winget / Homebrew / ollama.com script) and pulls `qwen3.5:4b`; a failure there never fails setup.
 - `start`: Ollama (port 11434, if installed and not already running) and the backend (uvicorn, port 8000) in the background, waiting until each answers (`open_browser.py --wait`), then the frontend (Vite, port 5173, `--strictPort`) in the foreground, and `run-parsel/open_browser.py` opens the browser once port 5173 answers. Closing the window stops both.
+- `reset-password`: sets a new password for an account (`backend/auth/reset_password.py`). Local only; no HTTP endpoint resets a password.
 
 ## Backend structure
 
